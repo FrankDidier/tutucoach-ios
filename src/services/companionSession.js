@@ -7,6 +7,7 @@ import {isSpeaking} from './voice';
 import {currentInstrument} from './instrument';
 import {cnNum, readingSections} from '../utils/sections';
 import {EAR_LISTEN} from './config';
+import {addWrongMark} from './wrongNoteMarks';
 
 const Ear = NativeModules.TutuRecorder || null;
 
@@ -218,6 +219,12 @@ export function createCompanionSession(host) {
 
   const say = async plan => {
     if (stopped || !plan || !plan.intent || plan.intent === 'none' || !plan.say) return;
+    if (plan.ear_wrong) {
+      try {
+        const sid = host.studentId ? host.studentId() : '';
+        addWrongMark(sid, piece, plan.ear_wrong);
+      } catch (e) {}
+    }
     if (plan.tarot && tarotOn) {
       const box = sections[plan.section] || null;
       setCompanionTarot({

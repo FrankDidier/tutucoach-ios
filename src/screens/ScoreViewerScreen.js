@@ -30,10 +30,15 @@ import {getDeviceId} from '../services/device';
 import {pickFromGallery, captureFromCamera} from '../services/imagePicker';
 import {peekCompanionTarot} from '../services/companionTarot';
 import SectionMarks from '../components/SectionMarks';
+import WrongNoteCircles from '../components/WrongNoteCircles';
 import {SectionNoteList, SectionNoteSheet} from '../components/SectionNotes';
 import {cnNum, readingSections} from '../utils/sections';
 import {Images} from '../assets/images';
 import UploadMethodSheet from '../components/UploadMethodSheet';
+import {
+  loadWrongMarks,
+  clearWrongMarks,
+} from '../services/wrongNoteMarks';
 
 const px = n => Math.round((n * Dimensions.get('window').width) / 375);
 
@@ -99,6 +104,7 @@ export default function ScoreViewerScreen({navigation, route}) {
   // 点「第几段」看老师给这一段写的重点；点重点列表跳到谱上那一段，并闪一下。
   const [openSec, setOpenSec] = useState(null);
   const [focusN, setFocusN] = useState(0);
+  const [wrongMarks, setWrongMarks] = useState([]);
   const scrollRef = useRef(null);
   const pageTops = useRef({});
   const focusTimer = useRef(null);
@@ -281,6 +287,7 @@ export default function ScoreViewerScreen({navigation, route}) {
       const r = await fetchScore(sid, pieceName, '', 'student');
       setManifest(r?.manifest || null);
       setNaturalSizes({});
+      setWrongMarks(await loadWrongMarks(sid, pieceName));
     } catch (e) {
       setManifest(null);
     } finally {
@@ -294,11 +301,12 @@ export default function ScoreViewerScreen({navigation, route}) {
   }, [pieceName, studentId]);
 
   useEffect(() => {
-    const unsub = navigation.addListener('focus', () =>
-      setTarot(peekCompanionTarot()),
-    );
+    const unsub = navigation.addListener('focus', () => {
+      setTarot(peekCompanionTarot());
+      loadWrongMarks(sid, pieceName).then(setWrongMarks);
+    });
     return unsub;
-  }, [navigation]);
+  }, [navigation, sid, pieceName]);
 
   const retryPage = key => {
     setImgRetry(prev => {
@@ -577,6 +585,16 @@ export default function ScoreViewerScreen({navigation, route}) {
             <Text style={ui.actDangerText}>删除全部乐谱</Text>
           </TouchableOpacity>
         </View>
+        <TouchableOpacity
+          style={ui.clearWrongBtn}
+          onPress={async () => {
+            await clearWrongMarks(sid, pieceName);
+            setWrongMarks([]);
+            Alert.alert('已清除', 'AI 错音圈已重置');
+          }}
+          activeOpacity={0.85}>
+          <Text style={ui.clearWrongText}>重置 AI 错音圈</Text>
+        </TouchableOpacity>
         {loading ? (
           <ActivityIndicator color={colors.primary} style={{marginTop: 24}} />
         ) : null}
@@ -728,6 +746,13 @@ export default function ScoreViewerScreen({navigation, route}) {
                   pageH={pageH}
                   onOpen={showSection}
                   focusN={focusN}
+                />
+                <WrongNoteCircles
+                  sections={marks}
+                  page={page.index}
+                  pageW={pageW}
+                  pageH={pageH}
+                  marks={wrongMarks}
                 />
                 {pageTerms.map(ov => {
                   const label = String(
@@ -1084,6 +1109,21 @@ const makeStyles = (colors, dark) =>
       justifyContent: 'center',
     },
     uploadIcon: {width: px(16), height: px(16), marginRight: px(10)},
+    clearWrongBtn: {
+      marginTop: px(10),
+      height: px(40),
+      borderRadius: px(8),
+      borderWidth: 1,
+      borderColor: colors.primary,
+      borderStyle: 'dashed',
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    clearWrongText: {
+      color: colors.primary,
+      fontSize: 13,
+      fontWeight: '600',
+    },
     uploadText: {
       fontSize: px(14),
       lineHeight: px(20),
