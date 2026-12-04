@@ -54,6 +54,9 @@ export const Images = {
   inst_guzheng_light: require('./img/inst_guzheng_light.png'),
   inst_erhu_dark: require('./img/inst_erhu_dark.png'),
   inst_erhu_light: require('./img/inst_erhu_light.png'),
+  // 声乐暂复用钢琴图标位；InstrumentPickerModal 也会回退到 piano
+  inst_vocal_dark: require('./img/inst_piano_dark.png'),
+  inst_vocal_light: require('./img/inst_piano_light.png'),
   icMusicAiDark: require('./img/ic_music_ai_dark.png'),
   icMusicAiLight: require('./img/ic_music_ai_light.png'),
   icPillArrowDark: require('./img/ic_pill_arrow_dark.png'),

@@ -293,11 +293,42 @@ export function createCompanionSession(host) {
     if (host.pushAssistant) host.pushAssistant(line);
   };
 
+  let scriptedScoreNotes = null;
+
   const loadPiece = async name => {
     piece = name || '';
     sections = [];
     boxed = false;
+    scriptedScoreNotes = null;
     globals = host.globalLines ? host.globalLines() : [];
+    // Teacher-matching / simulator: tutu_piece.txt + tutu_score.json in tmp.
+    try {
+      if (Ear && Ear.readScriptFile) {
+        const pieceOverride = await Ear.readScriptFile('tutu_piece.txt');
+        if (pieceOverride && String(pieceOverride).trim()) {
+          piece = String(pieceOverride).trim();
+        }
+        const raw = await Ear.readScriptFile('tutu_score.json');
+        if (raw && String(raw).trim()) {
+          const doc = JSON.parse(String(raw));
+          const secs = Array.isArray(doc.sections) ? doc.sections : [];
+          sections = secs.map((s, i) => {
+            if (s && typeof s === 'object') {
+              return {
+                line: s.line || `第${i + 1}段`,
+                note: s.note || '',
+                page: 0,
+                y: 0,
+              };
+            }
+            return {line: String(s || `第${i + 1}段`), note: '', page: 0, y: 0};
+          });
+          boxed = doc.boxed !== false && sections.length > 0;
+          if (Array.isArray(doc.score_notes)) scriptedScoreNotes = doc.score_notes;
+          return;
+        }
+      }
+    } catch (e) {}
     if (!piece || !host.studentId) return;
     try {
       const score = await fetchScore(host.studentId(), piece);
@@ -400,9 +431,13 @@ export function createCompanionSession(host) {
         student_id: host.studentId(),
         piece: piece || host.pieceName(),
         event,
+        instrument: currentInstrument(),
         levels,
         ...(cellsOut.length ? {chroma: cellsOut} : {}),
         ...(pitchesOut.length ? {pitches: pitchesOut} : {}),
+        ...(scriptedScoreNotes && scriptedScoreNotes.length
+          ? {score_notes: scriptedScoreNotes}
+          : {}),
         sections: sections.map(s => s.line),
         section_notes: sections.map(s => s.note || ''),
         recent_lines: recentSpoken.slice(-3),
@@ -677,6 +712,7 @@ export function createCompanionSession(host) {
       event: 'said',
       text,
       sections: boxed ? sections.map(s => s.line) : [],
+      boxed,
       typed: true,
       last_said: lastSpokenText,
       timer_left_sec: timerLeft(),

@@ -58,7 +58,7 @@ void tutu_tone_reset(TutuPianoTone *t) {
 
 void tutu_tone_set_instrument(TutuPianoTone *t, int instrument) {
   if (!t) return;
-  if (instrument < TUTU_INST_PIANO || instrument > TUTU_INST_ERHU) instrument = TUTU_INST_PIANO;
+  if (instrument < TUTU_INST_PIANO || instrument > TUTU_INST_VOCAL) instrument = TUTU_INST_PIANO;
   if (t->instrument == instrument) return;
   tutu_tone_reset(t);
   t->instrument = instrument;
@@ -163,7 +163,7 @@ static void add_chroma(TutuPianoTone *t, const float *freq, const float *amp, in
       t->chromaAcc[pc] += sqrtf(amp[i]);
     }
     int mono = t->instrument == TUTU_INST_VIOLIN || t->instrument == TUTU_INST_ERHU
-        || t->instrument == TUTU_INST_GUZHENG;
+        || t->instrument == TUTU_INST_GUZHENG || t->instrument == TUTU_INST_VOCAL;
     int midis[4];
     int mn = tutu_tone_fundamentals(freq, amp, count, mono, midis, 4);
     for (int i = 0; i < mn; i++) {
@@ -193,7 +193,7 @@ static void add_chroma(TutuPianoTone *t, const float *freq, const float *amp, in
       int need = t->chromaVoiced / 4;
       if (need < 2) need = 2;
       int mono = t->instrument == TUTU_INST_VIOLIN || t->instrument == TUTU_INST_ERHU
-          || t->instrument == TUTU_INST_GUZHENG;
+          || t->instrument == TUTU_INST_GUZHENG || t->instrument == TUTU_INST_VOCAL;
       int cap = mono ? 1 : 4;
       int gn = 0;
       while (gn < cap) {
@@ -402,16 +402,29 @@ TutuToneLevel tutu_tone_level(const TutuPianoTone *t) {
 }
 
 int tutu_tone_is_playing(TutuToneLevel lv, int instrument) {
+  if (instrument == TUTU_INST_VOCAL) {
+    /* 人声：持续基频即可，允许揉音；门限宽于小提琴。 */
+    if (lv.loud < 0.12f) return 0;
+    return (lv.tframes >= 0.18f && lv.piano >= 0.18f)
+        || lv.p3 >= 0.22f
+        || (lv.tframes >= 0.26f && lv.loud >= 0.18f)
+        || (lv.loud >= 0.28f && lv.piano >= 0.12f);
+  }
   if (instrument == TUTU_INST_VIOLIN || instrument == TUTU_INST_ERHU) {
-    /* 弓弦：持续泛音锁住即可；不要求像钢琴那样明显衰减。 */
-    if (lv.loud < 0.14f) return 0;
-    return (lv.tframes >= 0.22f && lv.piano >= 0.26f)
-        || lv.p3 >= 0.30f
-        || (lv.tframes >= 0.32f && lv.loud >= 0.22f);
+    /* 弓弦：持续泛音锁住即可；小提琴略放宽方便真琴认出音高。 */
+    if (lv.loud < 0.12f) return 0;
+    return (lv.tframes >= 0.18f && lv.piano >= 0.22f)
+        || lv.p3 >= 0.26f
+        || (lv.tframes >= 0.28f && lv.loud >= 0.18f)
+        || (lv.loud >= 0.26f && lv.piano >= 0.16f);
   }
   if (instrument == TUTU_INST_GUZHENG) {
-    if (lv.loud < 0.15f || lv.swing < 1.03f) return 0;
-    return (lv.tframes >= 0.24f && lv.fall >= 0.30f) || lv.p3 >= 0.34f;
+    /* 余音长：不要求明显衰减，有稳定音高就算在弹。 */
+    if (lv.loud < 0.12f) return 0;
+    return (lv.tframes >= 0.16f && lv.piano >= 0.18f)
+        || lv.p3 >= 0.22f
+        || (lv.loud >= 0.22f && lv.piano >= 0.12f)
+        || (lv.tframes >= 0.22f && lv.loud >= 0.16f);
   }
   /* piano */
   if (lv.loud < 0.18f || lv.swing < 1.04f) return 0;

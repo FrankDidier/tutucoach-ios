@@ -79,6 +79,7 @@
   if (inst == TUTU_INST_VIOLIN) instId = @"violin";
   else if (inst == TUTU_INST_GUZHENG) instId = @"guzheng";
   else if (inst == TUTU_INST_ERHU) instId = @"erhu";
+  else if (inst == TUTU_INST_VOCAL) instId = @"vocal";
   if (stale) return @{@"rms": @0, @"piano": @0, @"loud": @0, @"swing": @0, @"tone": @0,
                       @"instrument": instId};
   return @{@"rms": @(lv.rms), @"piano": @(lv.piano), @"loud": @(lv.loud), @"swing": @(lv.swing),
@@ -120,6 +121,8 @@
   if ([instrumentId isEqualToString:@"violin"]) code = TUTU_INST_VIOLIN;
   else if ([instrumentId isEqualToString:@"guzheng"]) code = TUTU_INST_GUZHENG;
   else if ([instrumentId isEqualToString:@"erhu"]) code = TUTU_INST_ERHU;
+  else if ([instrumentId isEqualToString:@"vocal"] || [instrumentId isEqualToString:@"voice"])
+    code = TUTU_INST_VOCAL;
   os_unfair_lock_lock(&_lock);
   tutu_tone_set_instrument(_tone, code);
   os_unfair_lock_unlock(&_lock);
@@ -132,6 +135,7 @@
   if (inst == TUTU_INST_VIOLIN) return @"violin";
   if (inst == TUTU_INST_GUZHENG) return @"guzheng";
   if (inst == TUTU_INST_ERHU) return @"erhu";
+  if (inst == TUTU_INST_VOCAL) return @"vocal";
   return @"piano";
 }
 @end
@@ -262,6 +266,26 @@ RCT_EXPORT_METHOD(cancel:(RCTPromiseResolveBlock)resolve
   return [text stringByTrimmingCharactersInSet:[NSCharacterSet whitespaceAndNewlineCharacterSet]];
 }
 
+RCT_EXPORT_METHOD(readScriptFile:(NSString *)name
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+  NSString *text = [self scriptAt:(name ?: @"") consume:NO];
+  resolve(text ?: [NSNull null]);
+}
+
+RCT_EXPORT_METHOD(writeScriptFile:(NSString *)name
+                  body:(NSString *)body
+                  resolver:(RCTPromiseResolveBlock)resolve
+                  rejecter:(RCTPromiseRejectBlock)reject) {
+  if (name.length == 0) {
+    resolve(@{@"ok": @NO});
+    return;
+  }
+  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+  BOOL ok = [(body ?: @"") writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  resolve(@{@"ok": @(ok), @"path": path ?: @""});
+}
+
 - (TutuToneFeed *)toneFeed {
   if (self.tone == nil) self.tone = [[TutuToneFeed alloc] init];
   return self.tone;
@@ -360,29 +384,39 @@ RCT_EXPORT_METHOD(readLevel:(RCTPromiseResolveBlock)resolve
   }];
 }
 
-// 测试写一行一次的格子（JSON），用掉一行删一行；没写就取麦里攒下的。
+// 测试写一行一次的格子 / 音高帧（JSON），用掉一行删一行；没写就取麦里攒下的。
+- (NSArray *)consumeJsonRows:(NSString *)name {
+  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:name];
+  NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+  if (text == nil) return nil;
+  NSMutableArray *lines = [[text componentsSeparatedByString:@"\n"] mutableCopy];
+  [lines filterUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
+  NSArray *rows = @[];
+  if (lines.count > 0) {
+    id parsed = [NSJSONSerialization JSONObjectWithData:[lines[0] dataUsingEncoding:NSUTF8StringEncoding]
+                                                options:0 error:nil];
+    if ([parsed isKindOfClass:[NSArray class]]) rows = parsed;
+    [lines removeObjectAtIndex:0];
+  }
+  if (lines.count > 0) {
+    [[lines componentsJoinedByString:@"\n"] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
+  } else {
+    [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
+  }
+  return rows;
+}
+
 - (NSDictionary *)withChroma:(NSDictionary *)level {
   NSMutableDictionary *out = [level mutableCopy];
-  NSString *path = [NSTemporaryDirectory() stringByAppendingPathComponent:@"tutu_chroma.txt"];
-  NSString *text = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
-  if (text != nil) {
-    NSMutableArray *lines = [[text componentsSeparatedByString:@"\n"] mutableCopy];
-    [lines filterUsingPredicate:[NSPredicate predicateWithFormat:@"length > 0"]];
-    NSArray *cells = @[];
-    if (lines.count > 0) {
-      id parsed = [NSJSONSerialization JSONObjectWithData:[lines[0] dataUsingEncoding:NSUTF8StringEncoding]
-                                                  options:0 error:nil];
-      if ([parsed isKindOfClass:[NSArray class]]) cells = parsed;
-      [lines removeObjectAtIndex:0];
-    }
-    if (lines.count > 0) {
-      [[lines componentsJoinedByString:@"\n"] writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    } else {
-      [[NSFileManager defaultManager] removeItemAtPath:path error:nil];
-    }
+  NSArray *scriptedChroma = [self consumeJsonRows:@"tutu_chroma.txt"];
+  NSArray *scriptedPitches = [self consumeJsonRows:@"tutu_pitches.txt"];
+  if (scriptedChroma != nil || scriptedPitches != nil) {
     [[self toneFeed] drainPitches];
     [[self toneFeed] drainChroma];
-    out[@"chroma"] = cells;
+    if (scriptedChroma != nil) out[@"chroma"] = scriptedChroma;
+    else out[@"chroma"] = @[];
+    if (scriptedPitches != nil) out[@"pitches"] = scriptedPitches;
+    else out[@"pitches"] = @[];
     return out;
   }
   out[@"pitches"] = [[self toneFeed] drainPitches];

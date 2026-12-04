@@ -25,6 +25,8 @@ import {
   deleteScore,
   recognizeTermAt,
   recognizeScoreTerms,
+  setJianpuKey,
+  JIANPU_KEYS,
 } from '../services/score';
 import {getDeviceId} from '../services/device';
 import {pickFromGallery, captureFromCamera} from '../services/imagePicker';
@@ -595,6 +597,81 @@ export default function ScoreViewerScreen({navigation, route}) {
           activeOpacity={0.85}>
           <Text style={ui.clearWrongText}>重置 AI 错音圈</Text>
         </TouchableOpacity>
+        {(manifest?.pages || []).length ? (
+          <View style={ui.keyCard}>
+            <Text style={ui.keyTitle}>简谱调号</Text>
+            <Text style={ui.keyHint}>
+              谱上写几调就几调
+              {manifest?.jianpu_key
+                ? `（当前 1=${manifest.jianpu_key}${
+                    manifest?.tonic_locked ? ' · 已锁定' : ''
+                  }）`
+                : '；认不出时可自己点选'}
+            </Text>
+            <View style={ui.keyRow}>
+              {JIANPU_KEYS.map(k => {
+                const on = String(manifest?.jianpu_key || '') === k;
+                return (
+                  <TouchableOpacity
+                    key={k}
+                    style={[ui.keyChip, on && ui.keyChipOn]}
+                    disabled={busy}
+                    activeOpacity={0.85}
+                    onPress={async () => {
+                      setBusy(true);
+                      try {
+                        const r = await setJianpuKey('', sid, pieceName, k);
+                        if (r?.ok && r.manifest) {
+                          setManifest(r.manifest);
+                        } else if (r?.ok) {
+                          setManifest(prev =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  jianpu_key: r.jianpu_key || k,
+                                  tonic: r.tonic,
+                                  tonic_locked: true,
+                                  notation: 'jianpu',
+                                }
+                              : prev,
+                          );
+                        } else {
+                          Alert.alert('设置失败', '请稍后重试');
+                        }
+                      } catch (e) {
+                        Alert.alert('设置失败', '网络异常，请稍后重试');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}>
+                    <Text style={[ui.keyChipText, on && ui.keyChipTextOn]}>
+                      1={k}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+            {manifest?.tonic_locked ? (
+              <TouchableOpacity
+                disabled={busy}
+                onPress={async () => {
+                  setBusy(true);
+                  try {
+                    const r = await setJianpuKey('', sid, pieceName, '', {
+                      clear: true,
+                    });
+                    if (r?.ok && r.manifest) setManifest(r.manifest);
+                  } catch (e) {
+                    /* ignore */
+                  } finally {
+                    setBusy(false);
+                  }
+                }}>
+                <Text style={ui.keyClear}>改回按谱面自动读调</Text>
+              </TouchableOpacity>
+            ) : null}
+          </View>
+        ) : null}
         {loading ? (
           <ActivityIndicator color={colors.primary} style={{marginTop: 24}} />
         ) : null}
@@ -1122,6 +1199,55 @@ const makeStyles = (colors, dark) =>
     clearWrongText: {
       color: colors.primary,
       fontSize: 13,
+      fontWeight: '600',
+    },
+    keyCard: {
+      marginTop: px(12),
+      backgroundColor: dark ? 'rgba(255,255,255,0.06)' : '#FFFFFF',
+      borderRadius: px(10),
+      paddingHorizontal: px(15),
+      paddingTop: px(12),
+      paddingBottom: px(12),
+    },
+    keyTitle: {
+      fontSize: 14,
+      fontWeight: '600',
+      color: colors.textPrimary || colors.text,
+    },
+    keyHint: {
+      marginTop: 4,
+      fontSize: 12,
+      color: colors.textSecondary || colors.subText || '#888',
+      lineHeight: 17,
+    },
+    keyRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginTop: 10,
+      gap: 8,
+    },
+    keyChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: dark ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.12)',
+      backgroundColor: dark ? 'rgba(255,255,255,0.04)' : '#F7F7F8',
+    },
+    keyChipOn: {
+      borderColor: dark ? '#7F47FE' : '#FF355F',
+      backgroundColor: dark ? 'rgba(127,71,254,0.18)' : 'rgba(255,53,95,0.1)',
+    },
+    keyChipText: {
+      fontSize: 13,
+      fontWeight: '600',
+      color: colors.textPrimary || colors.text,
+    },
+    keyChipTextOn: {color: dark ? '#B595FF' : '#FF355F'},
+    keyClear: {
+      marginTop: 10,
+      fontSize: 12,
+      color: dark ? '#B595FF' : '#FF355F',
       fontWeight: '600',
     },
     uploadText: {

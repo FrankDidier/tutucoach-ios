@@ -180,6 +180,42 @@ export async function recognizeTermAt(
   return postJson('/api/coach/score/term_at', body, null, 45000);
 }
 
+/** 简谱常用调：谱上写几调就几调；认不出时人手选。 */
+export const JIANPU_KEYS = [
+  'C',
+  'C#',
+  'D',
+  'Eb',
+  'E',
+  'F',
+  'F#',
+  'G',
+  'Ab',
+  'A',
+  'Bb',
+  'B',
+];
+
+export async function setJianpuKey(
+  teacherId,
+  studentId,
+  pieceName,
+  jianpuKey,
+  {clear = false} = {},
+) {
+  const body = {
+    teacher_id: teacherId || '',
+    student_id: studentId || '',
+    piece_name: pieceName || '',
+  };
+  if (clear) {
+    body.clear = true;
+  } else {
+    body.jianpu_key = jianpuKey || '';
+  }
+  return postJson('/api/coach/score/jianpu_key', body, null, 60000);
+}
+
 export default {
   uploadScore,
   fetchScore,
@@ -189,4 +225,6 @@ export default {
   boxesFromDividers,
   recognizeScoreTerms,
   recognizeTermAt,
+  setJianpuKey,
+  JIANPU_KEYS,
 };

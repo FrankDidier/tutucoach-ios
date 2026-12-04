@@ -41,6 +41,8 @@ import {
   recognizeScoreTerms,
   recognizeTermAt,
   deleteScore,
+  setJianpuKey,
+  JIANPU_KEYS,
 } from '../services/score';
 import {fetchPieceLessonTips} from '../services/companionChat';
 import UploadMethodSheet from '../components/UploadMethodSheet';
@@ -1079,6 +1081,68 @@ export default function ScoreEditorScreen({navigation, route}) {
           ) : null}
         </View>
 
+        {pages.length ? (
+          <View style={ui.keyCard}>
+            <Text style={ui.cardTitle}>简谱调号</Text>
+            <Text style={ui.keyHint}>
+              谱上写几调就几调
+              {manifest?.jianpu_key
+                ? `（当前 1=${manifest.jianpu_key}${
+                    manifest?.tonic_locked ? ' · 已锁定' : ''
+                  }）`
+                : '；认不出时可自己点选，更准'}
+            </Text>
+            <View style={ui.keyRow}>
+              {JIANPU_KEYS.map(k => {
+                const on = String(manifest?.jianpu_key || '') === k;
+                return (
+                  <TouchableOpacity
+                    key={k}
+                    style={[ui.keyChip, on && ui.keyChipOn]}
+                    disabled={busy}
+                    activeOpacity={0.85}
+                    onPress={async () => {
+                      setBusy(true);
+                      try {
+                        const r = await setJianpuKey(
+                          getDeviceId(),
+                          studentId,
+                          pieceName,
+                          k,
+                        );
+                        if (r?.ok && r.manifest) {
+                          setManifest(r.manifest);
+                        } else if (r?.ok) {
+                          setManifest(prev =>
+                            prev
+                              ? {
+                                  ...prev,
+                                  jianpu_key: r.jianpu_key || k,
+                                  tonic: r.tonic,
+                                  tonic_locked: true,
+                                  notation: 'jianpu',
+                                }
+                              : prev,
+                          );
+                        } else {
+                          Alert.alert('设置失败', '请稍后重试');
+                        }
+                      } catch (e) {
+                        Alert.alert('设置失败', '网络异常，请稍后重试');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}>
+                    <Text style={[ui.keyChipText, on && ui.keyChipTextOn]}>
+                      1={k}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+          </View>
+        ) : null}
+
         {/* 蓝湖 智能操作（全局）：165×44 r8 ×2，图标 18 */}
         <Text style={ui.groupTitle}>智能操作（全局）</Text>
         <View style={ui.smartRow}>
@@ -1993,6 +2057,40 @@ const makeStyles = (colors, dark) => {
       paddingTop: px(10),
       paddingBottom: px(19),
     },
+    keyCard: {
+      marginTop: px(12),
+      borderRadius: px(10),
+      backgroundColor: card,
+      paddingHorizontal: px(15),
+      paddingTop: px(12),
+      paddingBottom: px(14),
+    },
+    keyHint: {
+      marginTop: 4,
+      fontSize: 12,
+      lineHeight: 17,
+      color: sub,
+    },
+    keyRow: {
+      flexDirection: 'row',
+      flexWrap: 'wrap',
+      marginTop: 10,
+      gap: 8,
+    },
+    keyChip: {
+      paddingHorizontal: 10,
+      paddingVertical: 7,
+      borderRadius: 8,
+      borderWidth: 1,
+      borderColor: dark ? 'rgba(181,149,255,0.3)' : '#E5E5E5',
+      backgroundColor: dark ? '#131444' : '#F7F7F8',
+    },
+    keyChipOn: {
+      borderColor: accent,
+      backgroundColor: accentBg,
+    },
+    keyChipText: {fontSize: 13, fontWeight: '600', color: ink},
+    keyChipTextOn: {color: accent},
     cardTitle: {fontSize: px(14), lineHeight: px(17), color: ink},
     thumbRow: {marginTop: px(20)},
     thumb: {

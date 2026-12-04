@@ -9,6 +9,7 @@ export const INSTRUMENTS = [
   {id: 'violin', name: '小提琴'},
   {id: 'guzheng', name: '古筝'},
   {id: 'erhu', name: '二胡'},
+  {id: 'vocal', name: '声乐'},
 ];
 
 let cached = 'piano';

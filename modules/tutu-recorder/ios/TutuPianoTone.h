@@ -31,11 +31,12 @@ typedef struct {
   float p3;       // 至少三个泛音连续 0.2 秒不动的帧占多少
 } TutuToneLevel;
 
-/* 0=piano 1=violin 2=guzheng 3=erhu —— 与安卓 InstrumentPrefs 对齐 */
+/* 0=piano 1=violin 2=guzheng 3=erhu 4=vocal —— 与安卓 InstrumentPrefs 对齐 */
 #define TUTU_INST_PIANO 0
 #define TUTU_INST_VIOLIN 1
 #define TUTU_INST_GUZHENG 2
 #define TUTU_INST_ERHU 3
+#define TUTU_INST_VOCAL 4
 
 typedef struct {
   float window[TUTU_TONE_N];
