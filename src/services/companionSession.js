@@ -319,11 +319,15 @@ export function createCompanionSession(host) {
                 note: s.note || '',
                 page: 0,
                 y: 0,
+                n: i + 1,
+                rects: s.rects || [],
+                head: s.head || null,
               };
             }
-            return {line: String(s || `第${i + 1}段`), note: '', page: 0, y: 0};
+            return {line: String(s || `第${i + 1}段`), note: '', page: 0, y: 0, n: i + 1};
           });
-          boxed = doc.boxed !== false && sections.length > 0;
+          // 脚本可强制 boxed；默认至少两段才算分段练。
+          boxed = doc.boxed === true ? sections.length > 0 : sections.length >= 2;
           if (Array.isArray(doc.score_notes)) scriptedScoreNotes = doc.score_notes;
           return;
         }
@@ -334,13 +338,23 @@ export function createCompanionSession(host) {
       const score = await fetchScore(host.studentId(), piece);
       const manifest = (score && (score.manifest || score)) || {};
       // line 只交给服务器认出并进重点里的旧框字；陪练只说「第几段」，不念框上的字
-      sections = readingSections(manifest.confirmed_annotations || manifest.annotations || []).map(s => ({
+      const rawSecs = readingSections(
+        manifest.confirmed_annotations || manifest.annotations || [],
+      );
+      sections = rawSecs.map(s => ({
         line: s.line || `第${s.n}段`,
         note: s.note || '',
         page: s.head.page || 0,
         y: s.head.y || 0,
+        n: s.n,
+        rects: s.rects || [],
+        head: s.head || null,
       }));
-      boxed = sections.length > 0;
+      // 只有自动谱行框、老师没划段尾线也没写重点时：整首练，别冒出「第一段/第二段」。
+      const dividers = Array.isArray(manifest.dividers) ? manifest.dividers : [];
+      const hasTeacherSeg =
+        dividers.length > 0 || sections.some(s => String(s.note || '').trim());
+      boxed = sections.length >= 2 && hasTeacherSeg;
     } catch (e) {}
     if (!sections.length) {
       sections = (globals || []).map(line => ({line, page: 0, y: 0}));

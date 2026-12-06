@@ -716,6 +716,9 @@ export default function CompanionScreen({navigation}) {
   // ============ 学生打字 ============
   // 「我不叫杨同」「叫我小桐」「忘了我吧」这类话先交给陪练规则，认出来就不再走闲聊。
   const FIX_WORDS = /我叫|叫我|名字|叫错|记错|忘了我|忘掉我|忘记我|把我忘|重新认识|记忆|岁|我是(?:个|一个)?(?:小?男|小?女|母的|公的|小公主|小仙女|男子汉|小伙子|丫头|小子)/;
+  // 错音 / 圈谱追问必须走陪练规则，不能丢给闲聊模型胡编「看不见谱 / 不会听」。
+  const EAR_WORDS = /哪.*错|哪里.*错|错.?音|错.?用|我.*错在|听出.*错|圈(?:在|到|出)?(?:谱|错)|标(?:在|到|出)?(?:谱|错)|具体.*错|哪个音/;
+  const NO_SECTION_WORDS = /没(?:有)?分段|没有段|整首(?:弹|练)?就(?:行|好)|不分段/;
   const SECTION_WORDS = /(?:练|弹)得?(?:差不多|好|会)了|差不多了|(?:这段|这一段).{0,4}(?:可以了|行了|好了)|下一段|还没(?:练|弹)好|再练(?:一会|会儿|练)/;
 
   // 「要注意什么」「重点是什么」：照老师的原话按编号说，不让角色自己编。
@@ -758,7 +761,15 @@ export default function CompanionScreen({navigation}) {
     }
     if (round && round.markVoice) round.markVoice();
     const awaiting = !notAnswer && !!(round && round.awaiting && round.awaiting());
-    if (round && round.said && !awaiting && (FIX_WORDS.test(text) || MODE_WORDS.test(text))) {
+    if (
+      round &&
+      round.said &&
+      !awaiting &&
+      (FIX_WORDS.test(text) ||
+        MODE_WORDS.test(text) ||
+        EAR_WORDS.test(text) ||
+        NO_SECTION_WORDS.test(text))
+    ) {
       showUser(text);
       ruleOrChat(text, () => round.said(text));
       return;
