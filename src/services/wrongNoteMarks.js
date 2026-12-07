@@ -6,8 +6,10 @@ const KEY = (studentId, piece) =>
 const NAMES = ['C', '升C', 'D', '升D', 'E', 'F', '升F', 'G', '升G', 'A', '升A', 'B'];
 
 function noteName(midi) {
+  // null/undefined 在 JS 里 Number(null)===0，会误显示成「C」。
+  if (midi == null || midi === '') return '';
   const m = Number(midi);
-  if (!Number.isFinite(m) || m < 0) return '';
+  if (!Number.isFinite(m) || m < 12) return '';
   return NAMES[((m % 12) + 12) % 12];
 }
 
