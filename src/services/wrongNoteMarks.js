@@ -38,6 +38,7 @@ export async function addWrongMark(studentId, piece, earWrong) {
   const mark = {
     section_index: Number(earWrong.section_index) || 0,
     score_index: scoreIndex,
+    section_len: Math.max(0, Number(earWrong.section_len) || 0),
     expected: noteName(earWrong.expected),
     played: noteName(earWrong.played),
   };
