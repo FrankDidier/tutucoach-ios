@@ -6,13 +6,15 @@
 
 #define FMIN 70.0f
 #define FMAX 4200.0f
-// 峰至少要有最响那个峰的 3%，轻轻的琴声混在说话里也要留得下来。
-#define PEAK_REL 0.03f
-// 安静房间的底噪大约 0.003；门限是底噪的两倍，但不低于这个数。
-#define GATE_MIN 0.0012f
-#define GATE_X 2.0f
+// 峰至少要有最响那个峰的 5%，压掉空调/风扇的碎峰。
+#define PEAK_REL 0.05f
+// 安静房间的底噪大约 0.003；门限是底噪的 2.5 倍，但不低于这个数。
+#define GATE_MIN 0.0020f
+#define GATE_X 2.5f
 // 底噪每帧最多往上爬一点点，一直有声音时不会把琴声当成底噪。
 #define FLOOR_RISE 1.0005f
+// 一阶高通 ~90Hz：削弱低频隆隆，再进 FFT。
+#define HP_R 0.965f
 #define SLOTS (TUTU_TONE_LAG2 + 1)
 // 太低的音分辨不清半音，太高的多半是泛音，只取中间这一截。
 #define CHROMA_LO 100.0f
@@ -127,9 +129,10 @@ int tutu_tone_fundamentals(const float *freq, const float *amp, int count, int m
       }
     }
   }
-  float kept[4];
+  float kept[2];
   int kn = 0;
-  int limit = mono ? 1 : 4;
+  /* 钢琴最多 2 个显著基频，压掉噪声挤进来的假和弦。 */
+  int limit = mono ? 1 : 2;
   if (limit > max) limit = max;
   for (int oi = 0; oi < n && kn < limit; oi++) {
     float f = fs[order[oi]];
@@ -142,14 +145,31 @@ int tutu_tone_fundamentals(const float *freq, const float *amp, int count, int m
     kn = w;
     kept[kn++] = f;
   }
+  int midis[2];
   int on = 0;
   for (int i = 0; i < kn && on < limit; i++) {
     int m = (int)lround(69.0 + 12.0 * log(kept[i] / 440.0) / log(2.0));
     if (m < 36 || m > 96) continue;
     int dup = 0;
-    for (int j = 0; j < on; j++) if (out[j] == m) dup = 1;
-    if (!dup) out[on++] = m;
+    for (int j = 0; j < on; j++) if (midis[j] == m) dup = 1;
+    if (!dup) midis[on++] = m;
   }
+  /* 旋律区（48~84）优先。 */
+  if (on > 1) {
+    int prefer[2], pn = 0;
+    for (int i = 0; i < on; i++) if (midis[i] >= 48 && midis[i] <= 84) prefer[pn++] = midis[i];
+    if (pn > 0 && pn < on) {
+      for (int i = 0; i < on && pn < limit; i++) {
+        int have = 0;
+        for (int j = 0; j < pn; j++) if (prefer[j] == midis[i]) have = 1;
+        if (!have) prefer[pn++] = midis[i];
+      }
+      on = pn < limit ? pn : limit;
+      for (int i = 0; i < on; i++) out[i] = prefer[i];
+      return on;
+    }
+  }
+  for (int i = 0; i < on; i++) out[i] = midis[i];
   return on;
 }
 
@@ -194,12 +214,16 @@ static void add_chroma(TutuPianoTone *t, const float *freq, const float *amp, in
       if (need < 2) need = 2;
       int mono = t->instrument == TUTU_INST_VIOLIN || t->instrument == TUTU_INST_ERHU
           || t->instrument == TUTU_INST_GUZHENG || t->instrument == TUTU_INST_VOCAL;
-      int cap = mono ? 1 : 4;
+      int cap = mono ? 1 : 2;
       int gn = 0;
       while (gn < cap) {
         int pick = -1;
         for (int m = 0; m < 128; m++) {
-          if (t->pitchCount[m] >= need && (pick < 0 || t->pitchCount[m] > t->pitchCount[pick])) pick = m;
+          if (t->pitchCount[m] < need) continue;
+          if (pick < 0) { pick = m; continue; }
+          int a = t->pitchCount[m], b = t->pitchCount[pick];
+          int mid_m = m >= 48 && m <= 84, mid_p = pick >= 48 && pick <= 84;
+          if (a > b || (a == b && mid_m && !mid_p) || (a == b && mid_m == mid_p && m > pick)) pick = m;
         }
         if (pick < 0) break;
         t->pitch[at][gn++] = pick;
@@ -339,12 +363,16 @@ static void analyze(TutuPianoTone *t) {
 
 void tutu_tone_push(TutuPianoTone *t, const float *samples, int count) {
   for (int i = 0; i < count; i++) {
+    float x = samples[i];
+    float y = HP_R * (t->hpY + x - t->hpX);
+    t->hpX = x;
+    t->hpY = y;
     if (t->filled < TUTU_TONE_N) {
-      t->window[t->filled++] = samples[i];
+      t->window[t->filled++] = y;
       if (t->filled == TUTU_TONE_N) analyze(t);
       continue;
     }
-    t->hop[t->fresh++] = samples[i];
+    t->hop[t->fresh++] = y;
     if (t->fresh == TUTU_TONE_HOP) {
       memmove(t->window, t->window + TUTU_TONE_HOP, sizeof(float) * (TUTU_TONE_N - TUTU_TONE_HOP));
       memcpy(t->window + TUTU_TONE_N - TUTU_TONE_HOP, t->hop, sizeof(float) * TUTU_TONE_HOP);

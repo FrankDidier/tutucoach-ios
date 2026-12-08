@@ -65,6 +65,8 @@ typedef struct {
   long hitPrev;
   TutuToneLevel hit;
   int instrument; // TUTU_INST_*
+  float hpX;
+  float hpY;
   float chromaAcc[12];
   int chromaFrames;
   int chromaVoiced;

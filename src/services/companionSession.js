@@ -102,6 +102,8 @@ export function createCompanionSession(host) {
   // 听音辨谱：弹琴时攒下的音名格子，跟下一次 tick 一起送上去认弹到哪一段。
   let chroma = [];
   let pitches = [];
+  // 最近一次听到乐器时的泛音锁紧度，跟 tick 一起上报做置信度门。
+  let lastEarTone = 0;
   // 角色刚说过话：原生那边攒的格子里有它自己的声音，下一次取到的扔掉。
   let dropChroma = false;
   let silentSec = 0;
@@ -384,14 +386,17 @@ export function createCompanionSession(host) {
       const raw = Number(lv && lv.rms) || 0;
       // 原生层按当前乐器分辨是不是在练：说话、电视、角色自己的声音再响也不算。
       const piano = lv && lv.tone !== undefined ? Number(lv.tone) > 0 : raw >= 0.08;
+      const toneConf = Number(lv && lv.piano) || 0;
       const cells = EAR_LISTEN && Array.isArray(lv && lv.chroma) ? lv.chroma : [];
       const heardPitches = EAR_LISTEN && Array.isArray(lv && lv.pitches) ? lv.pitches : [];
       if (EAR_LISTEN && piano && !dropChroma) {
+        lastEarTone = toneConf;
         chroma = chroma.concat(cells).slice(-32);
         pitches = pitches.concat(heardPitches).slice(-32);
       } else {
         chroma = [];
         pitches = [];
+        if (!piano) lastEarTone = 0;
       }
       dropChroma = false;
       // 刚说完「我再弹一遍」就弹起来了：马上算在弹，不再当成还在说话。
@@ -449,6 +454,7 @@ export function createCompanionSession(host) {
         levels,
         ...(cellsOut.length ? {chroma: cellsOut} : {}),
         ...(pitchesOut.length ? {pitches: pitchesOut} : {}),
+        ...(event === 'tick' && lastEarTone > 0 ? {ear_tone: lastEarTone} : {}),
         ...(scriptedScoreNotes && scriptedScoreNotes.length
           ? {score_notes: scriptedScoreNotes}
           : {}),
