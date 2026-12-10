@@ -39,6 +39,7 @@ import LessonDetailScreen from './src/screens/LessonDetailScreen';
 import {Images} from './src/assets/images';
 import {getItem, setItem} from './src/services/storage';
 import {initDeviceId, getDeviceId} from './src/services/device';
+import {loadInstrument} from './src/services/instrument';
 import {startStoreListener} from './src/services/appStore';
 import {askAiConsent, getAiConsent} from './src/services/aiConsent';
 import {privacyAgreed} from './src/services/privacyConsent';
@@ -147,6 +148,7 @@ function AppInner(): React.JSX.Element {
 
   useEffect(() => {
     (async () => {
+      loadInstrument().catch(() => {});
       // 应用商店：未同意《隐私政策》前不初始化设备号、不静默注册。
       const privacyOk = await privacyAgreed();
       if (privacyOk) {

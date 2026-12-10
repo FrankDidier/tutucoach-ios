@@ -103,7 +103,7 @@ import {
 } from '../services/coachPrefs';
 import {fetchCoaches} from '../services/coach';
 import {fetchWallet} from '../services/guangbi';
-import {currentInstrument} from '../services/instrument';
+import {currentInstrument, loadInstrument} from '../services/instrument';
 import MetronomeCard from '../components/MetronomeCard';
 import {createActiveTimer} from '../utils/activeTimer';
 import {onPracticeEnd} from '../services/companion';
@@ -389,6 +389,9 @@ export default function CompanionScreen({navigation}) {
           remindersRef.current = r.reminders || [];
         }
       } catch (e) {}
+
+      // 冷启动直接进陪练时，乐器还没从本地读出来（默认钢琴）：声乐会被说成「弹」、按钢琴来听。
+      await loadInstrument();
 
       roundRef.current = createCompanionSession({
         studentId: () => studentIdRef.current,

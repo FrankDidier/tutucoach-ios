@@ -310,6 +310,21 @@ export default function ScoreViewerScreen({navigation, route}) {
     return unsub;
   }, [navigation, sid, pieceName]);
 
+  // 开着谱边看边练：陪练刚听出的错音要马上在谱上变红。
+  useEffect(() => {
+    let last = '';
+    const timer = setInterval(() => {
+      loadWrongMarks(sid, pieceName).then(list => {
+        const key = JSON.stringify(list);
+        if (key !== last) {
+          last = key;
+          setWrongMarks(list);
+        }
+      });
+    }, 2000);
+    return () => clearInterval(timer);
+  }, [sid, pieceName]);
+
   const retryPage = key => {
     setImgRetry(prev => {
       const n = prev[key] || 0;
@@ -592,10 +607,10 @@ export default function ScoreViewerScreen({navigation, route}) {
           onPress={async () => {
             await clearWrongMarks(sid, pieceName);
             setWrongMarks([]);
-            Alert.alert('已清除', 'AI 错音圈已重置');
+            Alert.alert('已清除', '谱上标红的错音已清除');
           }}
           activeOpacity={0.85}>
-          <Text style={ui.clearWrongText}>重置 AI 错音圈</Text>
+          <Text style={ui.clearWrongText}>清除标红的错音</Text>
         </TouchableOpacity>
         {(manifest?.pages || []).length ? (
           <View style={ui.keyCard}>
@@ -825,7 +840,6 @@ export default function ScoreViewerScreen({navigation, route}) {
                   focusN={focusN}
                 />
                 <WrongNoteCircles
-                  sections={marks}
                   page={page.index}
                   pageW={pageW}
                   pageH={pageH}

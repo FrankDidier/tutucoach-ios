@@ -4,10 +4,11 @@ import {chat, forgetCompanionProfile, planCompanion, refineTarot} from './compan
 import {fetchScore} from './score';
 import {setCompanionTarot} from './companionTarot';
 import {isSpeaking} from './voice';
-import {currentInstrument} from './instrument';
+import {currentInstrument, instrumentWords} from './instrument';
 import {cnNum, readingSections} from '../utils/sections';
 import {EAR_LISTEN} from './config';
 import {addWrongMark} from './wrongNoteMarks';
+import {singAfter} from './singDemo';
 
 const Ear = NativeModules.TutuRecorder || null;
 
@@ -264,6 +265,7 @@ export function createCompanionSession(host) {
       lastSpokenText = plan.say;
       rememberSpeak(plan.say);
       host.speak(plan.say, true, pace);
+      demo(plan, plan.say);
       return;
     }
     let spoken = '';
@@ -288,11 +290,24 @@ export function createCompanionSession(host) {
       spoken = '';
     }
     if (stopped || (host.isPaused && host.isPaused())) return;
-    const line = fitLine(plan, spoken) || plan.say;
+    const line = instrumentWords(fitLine(plan, spoken) || plan.say, currentInstrument());
     lastSpokenText = line;
     rememberSpeak(line);
     host.speak(line, true, pace);
     if (host.pushAssistant) host.pushAssistant(line);
+    demo(plan, line);
+  };
+
+  // 唱/拉的乐器：说完「听我唱一遍」把正确的音唱出来。唱的时候麦里是自己的声音，不算他在唱。
+  const demo = (plan, line) => {
+    if (!plan || !plan.ear_wrong || !plan.ear_wrong.sing_url) return;
+    singAfter(line, plan.ear_wrong, {
+      isStopped: () => stopped || !!(host.isPaused && host.isPaused()),
+      onStart: ms => {
+        closeEar();
+        speakingUntil = Math.max(speakingUntil, Date.now() + ms + 1200);
+      },
+    }).catch(() => {});
   };
 
   let scriptedScoreNotes = null;
