@@ -1855,6 +1855,7 @@ DEPENDENCIES:
   - tutu-detector (from `../node_modules/tutu-detector`)
   - tutu-recorder (from `../node_modules/tutu-recorder`)
   - tutu-wechat (from `../node_modules/tutu-wechat`)
+  - WechatOpenSDK-XCFramework (from `./vendor-pods/WechatOpenSDK-XCFramework`)
   - Yoga (from `../node_modules/react-native/ReactCommon/yoga`)
 
 SPEC REPOS:
@@ -1862,7 +1863,6 @@ SPEC REPOS:
     - MediaPipeTasksCommon
     - MediaPipeTasksVision
     - SocketRocket
-    - WechatOpenSDK-XCFramework
 
 EXTERNAL SOURCES:
   boost:
@@ -2016,6 +2016,8 @@ EXTERNAL SOURCES:
     :path: "../node_modules/tutu-recorder"
   tutu-wechat:
     :path: "../node_modules/tutu-wechat"
+  WechatOpenSDK-XCFramework:
+    :path: "./vendor-pods/WechatOpenSDK-XCFramework"
   Yoga:
     :path: "../node_modules/react-native/ReactCommon/yoga"
 
@@ -2101,6 +2103,6 @@ SPEC CHECKSUMS:
   WechatOpenSDK-XCFramework: 36fb2bea0754266c17184adf4963d7e6ff98b69f
   Yoga: feb4910aba9742cfedc059e2b2902e22ffe9954a
 
-PODFILE CHECKSUM: 60ba667e4df4f0ed4198a16632345e14b107d072
+PODFILE CHECKSUM: 04807ba712a7156e97e7be3ca0c17979c981e398
 
 COCOAPODS: 1.16.2

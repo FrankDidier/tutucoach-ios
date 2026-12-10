@@ -23,6 +23,9 @@ target 'TutuCoachRN' do
     :app_path => "#{Pod::Config.instance.installation_root}/.."
   )
 
+  # 微信 SDK 原版 2.0.4 放在仓库里：GitHub 的 Mac 机器经常连不上 dldir1.qq.com，打包会卡在下载。
+  pod 'WechatOpenSDK-XCFramework', :path => './vendor-pods/WechatOpenSDK-XCFramework'
+
   target 'TutuCoachRNTests' do
     inherit! :complete
     # Pods for testing
