@@ -114,6 +114,18 @@ let bubbleKey = 1;
 const Ear = NativeModules.TutuRecorder || null;
 const PRACTICE_MIN_KEY = 'companion_practice_min';
 const TIP_FREQ_KEY = 'companion_tip_freq_mode'; // quiet | normal | busy
+// 记住他选的曲目（按曲名），下次进陪练还是这首，不然拉第二首时又跳回第一首、整页错标。
+const PIECE_KEY = 'companion_piece_';
+
+async function savedPieceIdx(sid, list) {
+  try {
+    const nm = await getItem(PIECE_KEY + sid);
+    const i = nm ? list.findIndex(p => p && p.name === nm) : -1;
+    return i >= 0 ? i : 0;
+  } catch (e) {
+    return 0;
+  }
+}
 
 /** 学生端可调重点播报疏密：在老师设定基础上缩放。 */
 function applyTipFreq(teacherSec, mode) {
@@ -159,6 +171,7 @@ export default function CompanionScreen({navigation}) {
   const [picked, setPicked] = useState('');
   const [showChecks, setShowChecks] = useState(false);
   const [checks, setChecks] = useState({});
+  const [taking, setTaking] = useState(false);
   const choicesIn = useRef(new Animated.Value(0)).current;
   const talkRef = useRef(null);
   const hintTimer = useRef(null);
@@ -379,11 +392,12 @@ export default function CompanionScreen({navigation}) {
         freqRef.current = applyTipFreq(teacherFreqRef.current, tipFreqModeRef.current);
         piecesRef.current = r.pieces || [];
         if (piecesRef.current.length) {
-          pieceIdxRef.current = 0;
-          applyPiece(0);
+          const idx = await savedPieceIdx(studentIdRef.current, piecesRef.current);
+          pieceIdxRef.current = idx;
+          applyPiece(idx);
           if (aliveRef.current) {
             setPieces(piecesRef.current);
-            setPieceIdx(0);
+            setPieceIdx(idx);
           }
         } else {
           remindersRef.current = r.reminders || [];
@@ -474,8 +488,9 @@ export default function CompanionScreen({navigation}) {
         const next = r.pieces || [];
         piecesRef.current = next;
         if (next.length) {
-          const keep = Math.max(0, Math.min(pieceIdxRef.current, next.length - 1));
-          pieceIdxRef.current = keep >= 0 ? keep : 0;
+          // 按曲名找回他选的那首（老师调了顺序也不会跳到别的曲子上）。
+          pieceIdxRef.current = await savedPieceIdx(sid, next);
+          if (!aliveRef.current) return;
           applyPiece(pieceIdxRef.current);
           setPieces(next);
           setPieceIdx(pieceIdxRef.current);
@@ -591,6 +606,7 @@ export default function CompanionScreen({navigation}) {
       text: p.name || '曲目' + (i + 1),
         onPress: () => {
         pieceIdxRef.current = i;
+        setItem(PIECE_KEY + studentIdRef.current, piecesRef.current[i].name || '').catch(() => {});
         applyPiece(i);
         setPieceIdx(i);
         if (roundRef.current) roundRef.current.setPiece(piecesRef.current[i].name);
@@ -885,6 +901,21 @@ export default function CompanionScreen({navigation}) {
     setTalkHint(text);
     if (hintTimer.current) clearTimeout(hintTimer.current);
     hintTimer.current = setTimeout(() => setTalkHint(''), 1800);
+  };
+
+  const toggleTake = async () => {
+    const round = roundRef.current;
+    if (!round) return;
+    if (!taking) {
+      try {
+        stopSpeak();
+      } catch (e) {}
+      setTaking(true);
+      if (round.startTake) await round.startTake();
+    } else {
+      setTaking(false);
+      if (round.endTake) await round.endTake();
+    }
   };
 
   const toggleVoiceMode = () => {
@@ -1358,6 +1389,25 @@ export default function CompanionScreen({navigation}) {
         {/* 大号节拍器 */}
         <MetronomeCard style={styles.metro} />
 
+        {/* 主动收听键：让用户自己控制什么时候开始唱/弹、什么时候听完点评 */}
+        <View style={styles.takeBar}>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={toggleTake}
+            accessibilityRole="button"
+            accessibilityLabel={taking ? '结束收听并点评' : '开始收听'}
+            style={[styles.takeBtn, taking && styles.takeBtnOn]}>
+            <View style={[styles.takeDot, taking && styles.takeDotOn]} />
+            <Text style={styles.takeText}>
+              {(() => {
+                const inst = instrumentRef.current || currentInstrument();
+                const v = inst === 'vocal' ? '唱' : inst === 'violin' || inst === 'erhu' ? '拉' : '弹';
+                return taking ? `正在听你${v}…  点此结束并点评` : `开始${v}（点击让TA认真听）`;
+              })()}
+            </Text>
+          </TouchableOpacity>
+        </View>
+
         {/* 角色在等一个有固定答案的回答：点一下就当他说了这句 */}
         {choices ? (
           <Animated.View
@@ -1589,7 +1639,41 @@ const makeStyles = colors =>
     color: 'rgba(227,161,255,0.8)',
     fontSize: 10,
   },
-  metro: {marginBottom: 10, marginHorizontal: 14},
+  metro: {marginBottom: 8, marginHorizontal: 14},
+  takeBar: {
+    paddingHorizontal: 15,
+    paddingBottom: 6,
+  },
+  takeBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: 'rgba(255,255,255,0.14)',
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.22)',
+    paddingHorizontal: 16,
+  },
+  takeBtnOn: {
+    backgroundColor: 'rgba(217,67,67,0.92)',
+    borderColor: 'rgba(255,160,160,0.85)',
+  },
+  takeDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    backgroundColor: '#5EEAD4',
+    marginRight: 8,
+  },
+  takeDotOn: {
+    backgroundColor: '#FFFFFF',
+  },
+  takeText: {
+    color: '#FFFFFF',
+    fontSize: 13,
+    fontWeight: '700',
+  },
   inputBar: {
     backgroundColor: 'transparent',
     paddingHorizontal: 15,

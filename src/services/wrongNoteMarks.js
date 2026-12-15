@@ -38,8 +38,11 @@ export async function clearWrongMarks(studentId, piece) {
   } catch (e) {}
 }
 
-export async function addWrongMark(studentId, piece, earWrong) {
-  if (!earWrong || typeof earWrong !== 'object') return;
+// 乱弹一通时一遍能听出几十个错音，都要留在谱上。
+const KEEP = 80;
+
+function toMark(earWrong) {
+  if (!earWrong || typeof earWrong !== 'object') return null;
   const mark = {
     v: 2,
     page: num(earWrong.page),
@@ -50,16 +53,33 @@ export async function addWrongMark(studentId, piece, earWrong) {
     name: String(earWrong.name || ''),
     at: Date.now(),
   };
-  if (!valid(mark)) return;
-  const all = await loadWrongMarks(studentId, piece);
-  const near = m =>
-    m.page === mark.page &&
-    Math.abs(m.x - mark.x) < mark.rw &&
-    Math.abs(m.y - mark.y) < mark.rh;
-  const next = all.filter(m => !near(m));
-  next.push(mark);
-  while (next.length > 24) next.shift();
-  try {
-    await AsyncStorage.setItem(KEY(studentId, piece), JSON.stringify(next));
-  } catch (e) {}
+  return valid(mark) ? mark : null;
+}
+
+// 读-改-写要排队：同一拍里 ear_marks 和 ear_wrong 一起到，不能互相覆盖。
+let queue = Promise.resolve();
+
+export function addWrongMarks(studentId, piece, list) {
+  const marks = (Array.isArray(list) ? list : []).map(toMark).filter(Boolean);
+  if (!marks.length) return queue;
+  queue = queue.then(async () => {
+    let next = await loadWrongMarks(studentId, piece);
+    for (const mark of marks) {
+      const near = m =>
+        m.page === mark.page &&
+        Math.abs(m.x - mark.x) < mark.rw &&
+        Math.abs(m.y - mark.y) < mark.rh;
+      next = next.filter(m => !near(m));
+      next.push(mark);
+    }
+    while (next.length > KEEP) next.shift();
+    try {
+      await AsyncStorage.setItem(KEY(studentId, piece), JSON.stringify(next));
+    } catch (e) {}
+  }).catch(() => {});
+  return queue;
+}
+
+export function addWrongMark(studentId, piece, earWrong) {
+  return addWrongMarks(studentId, piece, [earWrong]);
 }

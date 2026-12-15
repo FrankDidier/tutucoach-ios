@@ -7,7 +7,7 @@ import {isSpeaking} from './voice';
 import {currentInstrument, instrumentWords} from './instrument';
 import {cnNum, readingSections} from '../utils/sections';
 import {EAR_LISTEN} from './config';
-import {addWrongMark} from './wrongNoteMarks';
+import {addWrongMark, addWrongMarks} from './wrongNoteMarks';
 import {singAfter} from './singDemo';
 
 const Ear = NativeModules.TutuRecorder || null;
@@ -265,6 +265,8 @@ export function createCompanionSession(host) {
       lastSpokenText = plan.say;
       rememberSpeak(plan.say);
       host.speak(plan.say, true, pace);
+      // 照原话说的也要进聊天记录，不然下一句模型不知道刚说过什么，会接得前言不搭后语。
+      if (host.pushAssistant) host.pushAssistant(plan.say);
       demo(plan, plan.say);
       return;
     }
@@ -385,7 +387,7 @@ export function createCompanionSession(host) {
     } catch (e) {}
   }
 
-  const sample = async () => {
+  const sample = async (keepBuf = false) => {
     if (!Ear || !Ear.readLevel || earHeld()) return;
     // 角色自己正在说话，麦里是它的声音，不是琴。
     // 有人在说话就说明人还在，这段时间不算「没动静」，不然会说「一声不吭就走了」。
@@ -404,11 +406,15 @@ export function createCompanionSession(host) {
       const toneConf = Number(lv && lv.piano) || 0;
       const cells = EAR_LISTEN && Array.isArray(lv && lv.chroma) ? lv.chroma : [];
       const heardPitches = EAR_LISTEN && Array.isArray(lv && lv.pitches) ? lv.pitches : [];
-      if (EAR_LISTEN && piano && !dropChroma) {
+      if (
+        EAR_LISTEN &&
+        !dropChroma &&
+        (piano || (keepBuf && (cells.length || heardPitches.length)))
+      ) {
         lastEarTone = toneConf;
-        chroma = chroma.concat(cells).slice(-32);
-        pitches = pitches.concat(heardPitches).slice(-32);
-      } else {
+        chroma = chroma.concat(cells).slice(-80);
+        pitches = pitches.concat(heardPitches).slice(-80);
+      } else if (!keepBuf) {
         chroma = [];
         pitches = [];
         if (!piano) lastEarTone = 0;
@@ -442,7 +448,12 @@ export function createCompanionSession(host) {
   const tick = async event => {
     if (stopped) return;
     if (event === 'tick' && needOpen) event = 'open';
-    const urgent = event === 'background' || event === 'done' || event === 'timeup';
+    const urgent =
+      event === 'background' ||
+      event === 'done' ||
+      event === 'timeup' ||
+      event === 'take_start' ||
+      event === 'take_end';
     // 上一句还没说完，不要再要下一句，也不要开麦。
     // 估的说话时间偶发卡住：超过 20 秒还没琴声就继续走，避免「开始弹」之后一直哑巴。
     if (!urgent && Date.now() < speakingUntil && Date.now() - lastPianoAt < 20000) return;
@@ -454,10 +465,11 @@ export function createCompanionSession(host) {
     busyCount += 1;
     if (event === 'open') needOpen = false;
     try {
-      if (event === 'tick') await sample();
-      const cellsOut = EAR_LISTEN && event === 'tick' ? chroma : [];
-      const pitchesOut = EAR_LISTEN && event === 'tick' ? pitches : [];
-      if (event === 'tick') {
+      const carryAudio = event === 'tick' || event === 'take_end';
+      if (carryAudio) await sample(event === 'take_end');
+      const cellsOut = EAR_LISTEN && carryAudio ? chroma : [];
+      const pitchesOut = EAR_LISTEN && carryAudio ? pitches : [];
+      if (carryAudio) {
         chroma = [];
         pitches = [];
       }
@@ -488,6 +500,12 @@ export function createCompanionSession(host) {
         roll: Math.random(),
       });
       if (stopped) return;
+      if (plan && Array.isArray(plan.ear_marks) && plan.ear_marks.length) {
+        // 听出来的错音全部标到谱上，这一拍开不开口都标。
+        try {
+          addWrongMarks(host.studentId ? host.studentId() : '', piece, plan.ear_marks);
+        } catch (e) {}
+      }
       if (plan && plan.profile) tarotOn = !!plan.profile.tarot_on;
       // 服务端把没回答的问题放下了（他开始弹琴或一直没出声），这边也别再等回答。
       if (event === 'tick' && plan && plan.profile && plan.profile.pending_field === ''
@@ -861,6 +879,28 @@ export function createCompanionSession(host) {
     wantsEnd,
     timeUp,
     pauseEar,
+    // 用户主动控制「开始唱/开始弹」与「结束并点评」：马上静音开麦倾听、结束即出实况反馈。
+    async startTake() {
+      if (stopped || ended) return;
+      closeEar();
+      speakingUntil = 0;
+      awaitingField = '';
+      hideChoices();
+      levels = [];
+      chroma = [];
+      pitches = [];
+      silentSec = 0;
+      hadPlaying = false;
+      try {
+        if (Ear && Ear.readLevel) await Ear.readLevel();
+      } catch (e) {}
+      return tick('take_start');
+    },
+    async endTake() {
+      if (stopped || ended) return;
+      speakingUntil = 0;
+      return tick('take_end');
+    },
     numberedPoints,
     ended: () => ended,
     recentVoice: () => Date.now() < voiceUntil,
