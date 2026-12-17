@@ -1002,6 +1002,22 @@ export default function ScoreViewerScreen({navigation, route}) {
                         pageH={zh * scale}
                         onOpen={showSection}
                       />
+                      <View
+                        pointerEvents="none"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          top: ((zh - baseH) * scale) / 2,
+                          width: zw * scale,
+                          height: baseH * scale,
+                        }}>
+                        <WrongNoteCircles
+                          page={zoomPage.index}
+                          pageW={zw * scale}
+                          pageH={baseH * scale}
+                          marks={wrongMarks}
+                        />
+                      </View>
                       {pageTerms.map(ov => {
                         const label = String(
                           ov.short || ov.translation || ov.term || '',

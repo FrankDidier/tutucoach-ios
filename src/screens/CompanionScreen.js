@@ -1402,7 +1402,9 @@ export default function CompanionScreen({navigation}) {
               {(() => {
                 const inst = instrumentRef.current || currentInstrument();
                 const v = inst === 'vocal' ? '唱' : inst === 'violin' || inst === 'erhu' ? '拉' : '弹';
-                return taking ? `正在听你${v}…  点此结束并点评` : `开始${v}（点击让TA认真听）`;
+                return taking
+                  ? `认真听中：TA不出声，专心对谱找错音\n${v}完点这里，马上点评`
+                  : `开始${v} · 认真听（专心找错音）`;
               })()}
             </Text>
           </TouchableOpacity>
@@ -1648,7 +1650,8 @@ const makeStyles = colors =>
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    height: 36,
+    minHeight: 36,
+    paddingVertical: 4,
     borderRadius: 18,
     backgroundColor: 'rgba(255,255,255,0.14)',
     borderWidth: 1,
@@ -1673,6 +1676,7 @@ const makeStyles = colors =>
     color: '#FFFFFF',
     fontSize: 13,
     fontWeight: '700',
+    textAlign: 'center',
   },
   inputBar: {
     backgroundColor: 'transparent',
