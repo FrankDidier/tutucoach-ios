@@ -8,7 +8,7 @@ const K = {
   companionBgUri: 'companion_bg_uri',
 };
 
-export const DEFAULT_DISPLAY_NAME = '钢琴小达人'; // 与安卓默认一致
+export const DEFAULT_DISPLAY_NAME = '音乐小达人'; // 与安卓默认一致
 
 export async function getDisplayName() {
   return (await getItem(K.displayName)) || DEFAULT_DISPLAY_NAME;

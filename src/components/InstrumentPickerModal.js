@@ -23,7 +23,8 @@ export const instrumentIcon = (id, dark) =>
   Images[`inst_${id}_${dark ? 'dark' : 'light'}`] ||
   Images[`inst_piano_${dark ? 'dark' : 'light'}`];
 
-export default function InstrumentPickerModal({visible, onClose, onSelect}) {
+// anyLabel：AI 分身「适用乐器」多一个不限乐器的选项（选中回调空串）。
+export default function InstrumentPickerModal({visible, onClose, onSelect, title, anyLabel}) {
   const {colors, mode} = useTheme();
   const dark = mode === 'dark';
   const insets = useSafeAreaInsets();
@@ -43,7 +44,7 @@ export default function InstrumentPickerModal({visible, onClose, onSelect}) {
           ]}
           onPress={e => e.stopPropagation()}>
           <SheetBackdrop dark={dark} border washEnd={0.22} />
-          <Text style={styles.title}>乐器选择</Text>
+          <Text style={styles.title}>{title || '乐器选择'}</Text>
           <View style={styles.grid}>
             {INSTRUMENTS.map(it => (
               <TouchableOpacity
@@ -65,6 +66,17 @@ export default function InstrumentPickerModal({visible, onClose, onSelect}) {
               </TouchableOpacity>
             ))}
           </View>
+          {anyLabel ? (
+            <TouchableOpacity
+              style={styles.any}
+              activeOpacity={0.7}
+              onPress={() => {
+                onSelect?.('');
+                onClose?.();
+              }}>
+              <Text style={styles.anyText}>{anyLabel}</Text>
+            </TouchableOpacity>
+          ) : null}
           <TouchableOpacity
             style={styles.cancel}
             onPress={onClose}
@@ -136,6 +148,17 @@ const makeStyles = (colors, dark) =>
       fontSize: px(12),
       lineHeight: px(17),
       color: dark ? '#A1A1B4' : '#A6A6A6',
+    },
+    any: {
+      marginTop: px(24),
+      height: px(24),
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    anyText: {
+      fontSize: px(15),
+      lineHeight: px(22),
+      color: dark ? '#FFFFFF' : '#261216',
     },
     cancel: {
       marginTop: px(29),

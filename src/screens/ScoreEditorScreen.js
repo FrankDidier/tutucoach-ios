@@ -1081,7 +1081,7 @@ export default function ScoreEditorScreen({navigation, route}) {
           ) : null}
         </View>
 
-        {pages.length ? (
+        {pages.length && !manifest?.staff_score ? (
           <View style={ui.keyCard}>
             <Text style={ui.cardTitle}>简谱调号</Text>
             <Text style={ui.keyHint}>
@@ -1124,6 +1124,9 @@ export default function ScoreEditorScreen({navigation, route}) {
                                 }
                               : prev,
                           );
+                        } else if (r?.error === 'staff_score') {
+                          Alert.alert('五线谱', r.message || '五线谱的调号按谱上的升降号自动认。');
+                          setManifest(prev => (prev ? {...prev, staff_score: true} : prev));
                         } else {
                           Alert.alert('设置失败', '请稍后重试');
                         }

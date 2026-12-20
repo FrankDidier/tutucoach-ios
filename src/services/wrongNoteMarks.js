@@ -32,14 +32,23 @@ export async function loadWrongMarks(studentId, piece) {
   }
 }
 
-export async function clearWrongMarks(studentId, piece) {
-  try {
-    await AsyncStorage.removeItem(KEY(studentId, piece));
-  } catch (e) {}
-}
-
 // 乱弹一通时一遍能听出几十个错音，都要留在谱上。
 const KEEP = 80;
+
+// 读-改-写要排队：同一拍里 ear_marks 和 ear_wrong 一起到，不能互相覆盖；清空也排在里面，
+// 不然认真听开始时的清空会和紧跟着的标红抢先后。
+let queue = Promise.resolve();
+
+export function marksSettled() {
+  return queue;
+}
+
+export function clearWrongMarks(studentId, piece) {
+  queue = queue
+    .then(() => AsyncStorage.removeItem(KEY(studentId, piece)))
+    .catch(() => {});
+  return queue;
+}
 
 function toMark(earWrong) {
   if (!earWrong || typeof earWrong !== 'object') return null;
@@ -55,9 +64,6 @@ function toMark(earWrong) {
   };
   return valid(mark) ? mark : null;
 }
-
-// 读-改-写要排队：同一拍里 ear_marks 和 ear_wrong 一起到，不能互相覆盖。
-let queue = Promise.resolve();
 
 export function addWrongMarks(studentId, piece, list) {
   const marks = (Array.isArray(list) ? list : []).map(toMark).filter(Boolean);

@@ -61,7 +61,7 @@ const ProfileScreen = ({navigation}) => {
 
   const [userId, setUserId] = useState('');
   const [vip, setVip] = useState(null);
-  const [displayName, setName] = useState('钢琴小达人');
+  const [displayName, setName] = useState('音乐小达人');
   const [avatarUri, setAvatar] = useState(null);
   const [points, setPoints] = useState(0);
   const [instrument, setInst] = useState(currentInstrument());
@@ -152,7 +152,7 @@ const ProfileScreen = ({navigation}) => {
   const onEditName = () => setNamePromptOpen(true);
 
   const saveDisplayName = async value => {
-    const v = (value || '').trim() || DEFAULT_DISPLAY_NAME || '钢琴小达人';
+    const v = (value || '').trim() || DEFAULT_DISPLAY_NAME || '音乐小达人';
     setName(v);
     await setDisplayName(v);
     setNamePromptOpen(false);

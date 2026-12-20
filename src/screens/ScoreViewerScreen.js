@@ -131,20 +131,23 @@ export default function ScoreViewerScreen({navigation, route}) {
     );
     if (sec) showSection(sec);
   };
+  const scrollToSpot = (pageIdx, y) => {
+    const pg = (manifest?.pages || []).find(p => p.index === pageIdx);
+    const key = pg ? pg.name || String(pg.index) : '';
+    const top = pageTops.current[pageIdx];
+    if (!pg || top == null || !scrollRef.current) return false;
+    const pageH = pageFrameHeight(pageW, pg, naturalSizes[key]);
+    scrollRef.current.scrollTo({
+      y: Math.max(0, top + (y || 0) * pageH - 90),
+      animated: true,
+    });
+    return true;
+  };
   const locate = sec => {
     setOpenSec(null);
     if (!sec) return;
     const head = sec.head || (sec.rects || [])[0] || {};
-    const pg = (manifest?.pages || []).find(p => p.index === (head.page || 0));
-    const key = pg ? pg.name || String(pg.index) : '';
-    const top = pageTops.current[head.page || 0];
-    if (pg && top != null && scrollRef.current) {
-      const pageH = pageFrameHeight(pageW, pg, naturalSizes[key]);
-      scrollRef.current.scrollTo({
-        y: Math.max(0, top + (head.y || 0) * pageH - 90),
-        animated: true,
-      });
-    }
+    scrollToSpot(head.page || 0, head.y || 0);
     setFocusN(sec.n);
     if (focusTimer.current) clearTimeout(focusTimer.current);
     focusTimer.current = setTimeout(() => setFocusN(0), 2200);
@@ -153,6 +156,17 @@ export default function ScoreViewerScreen({navigation, route}) {
     () => () => focusTimer.current && clearTimeout(focusTimer.current),
     [],
   );
+  // 认真听完一遍：陪练把谱打开，翻到第一个红点。谱图异步撑开，等版面好了再滚。
+  const {focusPage, focusY, focusAt} = route?.params || {};
+  const focusDone = useRef(0);
+  useEffect(() => {
+    if (!(focusPage >= 0) || !manifest || focusDone.current === focusAt) return;
+    const t = setTimeout(() => {
+      if (scrollToSpot(focusPage, focusY)) focusDone.current = focusAt;
+    }, 500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusPage, focusY, focusAt, manifest, naturalSizes]);
 
   // 学生也能像老师一样：点蓝条改错词，长按谱面空白处认没标出来的术语并记进术语库。
   const recognizeAtTap = async (pageIdx, x, y, typed = '', replaceId = '') => {
@@ -612,7 +626,7 @@ export default function ScoreViewerScreen({navigation, route}) {
           activeOpacity={0.85}>
           <Text style={ui.clearWrongText}>清除标红的错音</Text>
         </TouchableOpacity>
-        {(manifest?.pages || []).length ? (
+        {(manifest?.pages || []).length && !manifest?.staff_score ? (
           <View style={ui.keyCard}>
             <Text style={ui.keyTitle}>简谱调号</Text>
             <Text style={ui.keyHint}>
@@ -650,6 +664,9 @@ export default function ScoreViewerScreen({navigation, route}) {
                                 }
                               : prev,
                           );
+                        } else if (r?.error === 'staff_score') {
+                          Alert.alert('五线谱', r.message || '五线谱的调号按谱上的升降号自动认。');
+                          setManifest(prev => (prev ? {...prev, staff_score: true} : prev));
                         } else {
                           Alert.alert('设置失败', '请稍后重试');
                         }

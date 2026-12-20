@@ -7,7 +7,7 @@ import {isSpeaking} from './voice';
 import {currentInstrument, instrumentWords} from './instrument';
 import {cnNum, readingSections} from '../utils/sections';
 import {EAR_LISTEN} from './config';
-import {addWrongMark, addWrongMarks} from './wrongNoteMarks';
+import {addWrongMark, addWrongMarks, clearWrongMarks, marksSettled} from './wrongNoteMarks';
 import {singAfter} from './singDemo';
 
 const Ear = NativeModules.TutuRecorder || null;
@@ -500,11 +500,24 @@ export function createCompanionSession(host) {
         roll: Math.random(),
       });
       if (stopped) return;
+      const sid = host.studentId ? host.studentId() : '';
+      if (plan && plan.clear_marks) {
+        // 认真听开始：上一遍的红点清掉，这一遍标出来的才是这一遍的错。
+        clearWrongMarks(sid, piece);
+      }
       if (plan && Array.isArray(plan.ear_marks) && plan.ear_marks.length) {
         // 听出来的错音全部标到谱上，这一拍开不开口都标。
         try {
-          addWrongMarks(host.studentId ? host.studentId() : '', piece, plan.ear_marks);
+          addWrongMarks(sid, piece, plan.ear_marks);
         } catch (e) {}
+      }
+      if (plan && plan.show_marks && host.onShowMarks) {
+        const page = Number(plan.show_marks.page) || 0;
+        const y = Number(plan.show_marks.y) || 0;
+        // 等标红写完再翻谱，打开就能看到。
+        marksSettled().then(() => {
+          if (!stopped) host.onShowMarks(page, y);
+        });
       }
       if (plan && plan.profile) tarotOn = !!plan.profile.tarot_on;
       // 服务端把没回答的问题放下了（他开始弹琴或一直没出声），这边也别再等回答。

@@ -38,7 +38,8 @@ import {
   cancelRecording,
 } from '../services/recorder';
 import {getDeviceId, getPreviousUserId} from '../services/device';
-import {INSTRUMENTS, currentInstrument, instrumentName} from '../services/instrument';
+import {currentInstrument, instrumentName} from '../services/instrument';
+import InstrumentPickerModal from '../components/InstrumentPickerModal';
 
 const {width: SCREEN_W} = Dimensions.get('window');
 const px = n => Math.round((n * SCREEN_W) / 375);
@@ -147,6 +148,7 @@ const AISettingsScreen = ({navigation, route}) => {
   const [saving, setSaving] = useState(false);
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
+  const [instPicker, setInstPicker] = useState(false);
   // 管理员可改任意角色；老师仅能改自己名下（含微信合并前的旧设备号）。
   const [canEditRent, setCanEditRent] = useState(!coachId);
   const recStartRef = useRef(0);
@@ -342,31 +344,7 @@ const AISettingsScreen = ({navigation, route}) => {
     }
   };
 
-  const pickInstrument = () => {
-    const apply = key => set('instrument', key);
-    const labels = INSTRUMENTS.map(x => x.name);
-    if (Platform.OS === 'ios') {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ['取消', ...labels],
-          cancelButtonIndex: 0,
-          title: '这个分身适用的乐器',
-        },
-        idx => {
-          if (idx >= 1 && idx <= INSTRUMENTS.length) apply(INSTRUMENTS[idx - 1].id);
-        },
-      );
-    } else {
-      Alert.alert(
-        '这个分身适用的乐器',
-        undefined,
-        [
-          ...INSTRUMENTS.map(x => ({text: x.name, onPress: () => apply(x.id)})),
-          {text: '取消', style: 'cancel'},
-        ],
-      );
-    }
-  };
+  const pickInstrument = () => setInstPicker(true);
 
   const onToggleRecord = async () => {
     if (!requireSaved()) return;
@@ -688,6 +666,13 @@ const AISettingsScreen = ({navigation, route}) => {
           </View>
         </KeyboardAvoidingView>
       )}
+      <InstrumentPickerModal
+        visible={instPicker}
+        title="这个分身适用的乐器"
+        anyLabel="全乐器（不限制）"
+        onClose={() => setInstPicker(false)}
+        onSelect={id => set('instrument', id)}
+      />
     </EdgeSafeArea>
   );
 };

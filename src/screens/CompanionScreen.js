@@ -103,7 +103,7 @@ import {
 } from '../services/coachPrefs';
 import {fetchCoaches} from '../services/coach';
 import {fetchWallet} from '../services/guangbi';
-import {currentInstrument, loadInstrument} from '../services/instrument';
+import {currentInstrument, instrumentWords, loadInstrument} from '../services/instrument';
 import MetronomeCard from '../components/MetronomeCard';
 import {createActiveTimer} from '../utils/activeTimer';
 import {onPracticeEnd} from '../services/companion';
@@ -435,6 +435,22 @@ export default function CompanionScreen({navigation}) {
           setPicked('');
           setChoices(list && list.length ? list : null);
         },
+        onShowMarks: (page, y) => {
+          if (!aliveRef.current) return;
+          const list = piecesRef.current || [];
+          const idx = pieceIdxRef.current;
+          const piece = idx >= 0 && idx < list.length ? list[idx].name : '';
+          if (!piece) return;
+          scoreViewerOpenRef.current = true;
+          // 谱已经开着就只换参数（翻过去），不再叠一层。
+          navigation.navigate('ScoreViewer', {
+            studentId: studentIdRef.current,
+            pieceName: piece,
+            focusPage: page,
+            focusY: y,
+            focusAt: Date.now(),
+          });
+        },
         pushAssistant: text => pushHistory('assistant', text),
         onHeard: (text, opts) => {
           if (opts && opts.profile) {
@@ -641,8 +657,13 @@ export default function CompanionScreen({navigation}) {
 
   // 逐字显示一条 AI 气泡；speakIt=true 时同时朗读。
   // spokenOverride：朗读用的文本（如对话回复要去掉括号内心描写），不传则朗读 full。
-  const addAiBubble = (full, speakIt, spokenOverride, pace) => {
+  const addAiBubble = (rawFull, speakIt, rawSpoken, pace) => {
     if (!aliveRef.current) return;
+    // 角色的固定台词、开场白、老师提醒多是按钢琴写的：拉的、唱的也要说对。
+    const inst = currentInstrument();
+    const full = instrumentWords(rawFull, inst);
+    const spokenOverride =
+      rawSpoken === undefined ? undefined : instrumentWords(rawSpoken, inst);
     const key = 'a' + bubbleKey++;
     setMessages(prev => [...prev, {key, role: 'ai', shown: '', done: false}]);
     if (speakIt && !mutedRef.current && aliveRef.current) {
