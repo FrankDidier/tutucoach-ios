@@ -67,6 +67,9 @@ function scoreImageUri(page, retry) {
   }
   // 地址本身带文件时间，重进不要再改地址，否则加载中的图会被拆掉，只剩米色底和术语条。
   // 只有这一页真的加载失败，才加一次重试参数。
+  if (out.startsWith('http') && !/[?&]w=/.test(out)) {
+    out += (out.includes('?') ? '&' : '?') + 'w=1080';
+  }
   const n = Number(retry) || 0;
   if (n > 0 && out.startsWith('http')) {
     out += (out.includes('?') ? '&' : '?') + `_e=${n}`;
@@ -264,7 +267,7 @@ export default function ScoreEditorScreen({navigation, route}) {
   const retryPage = key => {
     setImgRetry(prev => {
       const n = prev[key] || 0;
-      if (n >= 2) return prev;
+      if (n >= 4) return prev;
       return {...prev, [key]: n + 1};
     });
   };

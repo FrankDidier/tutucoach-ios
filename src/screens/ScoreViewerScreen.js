@@ -54,6 +54,9 @@ function scoreImageUri(page, retry) {
     out = `https://tutujiaolian.com${out}`;
   }
   const n = Number(retry) || 0;
+  if (out.startsWith('http') && !/[?&]w=/.test(out)) {
+    out += (out.includes('?') ? '&' : '?') + 'w=1080';
+  }
   if (n > 0 && out.startsWith('http')) {
     out += (out.includes('?') ? '&' : '?') + `_e=${n}`;
   }
@@ -85,6 +88,7 @@ export default function ScoreViewerScreen({navigation, route}) {
   const {width: winW} = useWindowDimensions();
   const pageW = winW - 60;
   const [imgRetry, setImgRetry] = useState({});
+  const [imgFailed, setImgFailed] = useState({});
   const {studentId = '', pieceName = ''} = route?.params || {};
   const sid = studentId || getDeviceId();
   const [loading, setLoading] = useState(true);
@@ -316,6 +320,32 @@ export default function ScoreViewerScreen({navigation, route}) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pieceName, studentId]);
 
+  // 上传后术语在后台认。谱先显示，认完再把蓝条补上，慢网不用一直停在「翻译中」。
+  useEffect(() => {
+    if (!manifest?.terms_pending) return undefined;
+    let stopped = false;
+    let tries = 0;
+    const timer = setInterval(async () => {
+      tries += 1;
+      if (stopped || tries > 20) {
+        clearInterval(timer);
+        return;
+      }
+      try {
+        const r = await fetchScore(sid, pieceName, '', 'student');
+        if (stopped || !r?.manifest) return;
+        if (!r.manifest.terms_pending) {
+          setManifest(r.manifest);
+          clearInterval(timer);
+        }
+      } catch (_) {}
+    }, 4000);
+    return () => {
+      stopped = true;
+      clearInterval(timer);
+    };
+  }, [manifest?.terms_pending, sid, pieceName]);
+
   useEffect(() => {
     const unsub = navigation.addListener('focus', () => {
       setTarot(peekCompanionTarot());
@@ -342,9 +372,21 @@ export default function ScoreViewerScreen({navigation, route}) {
   const retryPage = key => {
     setImgRetry(prev => {
       const n = prev[key] || 0;
-      if (n >= 2) return prev;
+      if (n >= 4) {
+        setImgFailed(was => (was[key] ? was : {...was, [key]: true}));
+        return prev;
+      }
       return {...prev, [key]: n + 1};
     });
+  };
+  const reloadPage = key => {
+    setImgFailed(was => {
+      if (!was[key]) return was;
+      const next = {...was};
+      delete next[key];
+      return next;
+    });
+    setImgRetry(prev => ({...prev, [key]: (prev[key] || 0) + 1}));
   };
 
   const onStudentUpload = () => setUploadSheet(true);
@@ -775,6 +817,14 @@ export default function ScoreViewerScreen({navigation, route}) {
                   resizeMode="contain"
                   onError={() => retryPage(key)}
                   onLoad={e => {
+                    if (imgFailed[key]) {
+                      setImgFailed(was => {
+                        if (!was[key]) return was;
+                        const next = {...was};
+                        delete next[key];
+                        return next;
+                      });
+                    }
                     const src = e?.nativeEvent?.source || {};
                     const w = Number(src.width) || 0;
                     const h = Number(src.height) || 0;
@@ -787,6 +837,24 @@ export default function ScoreViewerScreen({navigation, route}) {
                     }
                   }}
                 />
+                {imgFailed[key] ? (
+                  <Pressable
+                    onPress={() => reloadPage(key)}
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      top: 0,
+                      right: 0,
+                      bottom: 0,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      backgroundColor: '#F4EFE6',
+                    }}>
+                    <Text style={{color: '#5C4A3A', fontSize: 15}}>
+                      谱面没加载出来，点这里重试
+                    </Text>
+                  </Pressable>
+                ) : null}
                 {tarot &&
                 tarot.piece === pieceName &&
                 (tarot.page || 0) === page.index ? (

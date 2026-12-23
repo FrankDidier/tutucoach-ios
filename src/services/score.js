@@ -67,7 +67,7 @@ export async function fetchScore(studentId, pieceName, teacherId = '', role = ''
     piece_name: pieceName || '',
     teacher_id: teacherId || '',
     role: role || '',
-  });
+  }, null, 60000);
 }
 
 export async function saveScore(

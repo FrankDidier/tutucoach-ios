@@ -62,7 +62,7 @@ function fitLine(plan, text) {
   if (!t) return '';
   const free = FREE_INTENTS.test(plan.intent || '') || plan.intent === 'ask';
   const whole = t;
-  const m = t.match(free ? /^(?:[^。！？!?]*[。！？!?]){1,3}/ : /^(?:[^。！？!?]*[。！？!?]){1,2}/);
+  const m = t.match(/^(?:[^。！？!?]*[。！？!?]){1,2}/);
   if (m) t = m[0].trim();
   // 角色先接了两三句话再问，截短时问句不能丢。
   if (plan.intent === 'ask' && !/[？?]/.test(t)) {
@@ -71,10 +71,10 @@ function fitLine(plan, text) {
     if (q && q.length) t = ((first && !/[？?]$/.test(first[0]) ? first[0] : '') + q[q.length - 1]).trim();
   }
   // 故事/复习可以更长；着急哄人时一口气两三个短句；普通问句保持短。
-  let cap = 56;
+  let cap = 42;
   if (plan.intent === 'review') cap = 320;
-  else if ((plan.pace || 1) > 1) cap = 110;
-  else if (free || plan.intent === 'ask') cap = 96;
+  else if ((plan.pace || 1) > 1) cap = 72;
+  else if (free || plan.intent === 'ask') cap = 56;
   // 故事允许多句
   if (plan.intent === 'review') {
     const long = whole.match(/^(?:[^。！？!?]*[。！？!?]){1,8}/);

@@ -26,7 +26,7 @@ export async function postJson(path, body, headers, timeoutMs) {
   return res.json();
 }
 
-export async function getJson(path, params, headers) {
+export async function getJson(path, params, headers, timeoutMs) {
   const qs = params
     ? '?' +
       Object.entries(params)
@@ -38,7 +38,7 @@ export async function getJson(path, params, headers) {
     fetch(BASE_URL + path + qs, {
       headers: {'Cache-Control': 'no-cache', ...(headers || {})},
     }),
-    TIMEOUT_MS,
+    timeoutMs || TIMEOUT_MS,
   );
   const text = await res.text();
   try {

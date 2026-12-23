@@ -24,7 +24,7 @@ import {
 } from 'react-native';
 import Clipboard from '@react-native-clipboard/clipboard';
 import {Images} from '../assets/images';
-import {BASE_URL} from '../services/config';
+import {BASE_URL, EAR_LISTEN} from '../services/config';
 import {getDeviceId} from '../services/device';
 import {getItem, setItem} from '../services/storage';
 import {syncPractice} from '../services/account';
@@ -1410,8 +1410,8 @@ export default function CompanionScreen({navigation}) {
         {/* 大号节拍器 */}
         <MetronomeCard style={styles.metro} />
 
-        {/* 主动收听键：让用户自己控制什么时候开始唱/弹、什么时候听完点评 */}
-        <View style={styles.takeBar}>
+        {/* 主动收听键：稳包关掉认谱，不显示认真听。 */}
+        {EAR_LISTEN ? <View style={styles.takeBar}>
           <TouchableOpacity
             activeOpacity={0.8}
             onPress={toggleTake}
@@ -1429,7 +1429,7 @@ export default function CompanionScreen({navigation}) {
               })()}
             </Text>
           </TouchableOpacity>
-        </View>
+        </View> : null}
 
         {/* 角色在等一个有固定答案的回答：点一下就当他说了这句 */}
         {choices ? (
