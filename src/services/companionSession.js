@@ -96,6 +96,24 @@ function fitLine(plan, text) {
   return t;
 }
 
+// 兑现「弹完讲个小故事」的那一句。
+export function isStory(plan) {
+  return plan.intent === 'review' && /小故事/.test(plan.instruction || '');
+}
+
+// 故事要整段讲完，不按普通短句截。语音接口的网址太长会被拒（约 450 字），超了就停在上一个整句。
+export function fitStory(text) {
+  const t = String(text || '')
+    .replace(/（[^）]*）/g, '')
+    .replace(/\([^)]*\)/g, '')
+    .replace(/[「」“”"]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (t.length <= 400) return t;
+  const m = t.slice(0, 400).match(/^[\s\S]*[。！？!?]/);
+  return m ? m[0] : '';
+}
+
 export function createCompanionSession(host) {
   let timer = null;
   let stopped = false;
@@ -115,6 +133,8 @@ export function createCompanionSession(host) {
   let globals = [];
   let piece = '';
   let speakingUntil = 0;
+  // 正在讲故事：念完之前不接下一句，不然会把故事截断。
+  let storyUntil = 0;
   let busyCount = 0;
   let tarotOn = false;
   let inBackground = false;
@@ -273,7 +293,9 @@ export function createCompanionSession(host) {
     let spoken = '';
     const personal = plan.intent === 'ask' || plan.intent === 'fix' || FREE_INTENTS.test(plan.intent);
     // 问身份、接住回答时让角色用自己的口吻说，多等一会儿；练琴中的短接话不能拖。
-    speakingUntil = Date.now() + (personal ? 5000 : 2400);
+    // 故事长，写得慢一点；等不到就只剩一句「给你讲个小故事」，后面没有故事。
+    const story = isStory(plan);
+    speakingUntil = Date.now() + (story ? 10500 : personal ? 5000 : 2400);
     closeEar();
     try {
       spoken = await Promise.race([
@@ -286,15 +308,19 @@ export function createCompanionSession(host) {
           plan.instruction,
           host.studentId ? host.studentId() : '',
         ).then(r => (r && r.text) || ''),
-        new Promise(resolve => setTimeout(() => resolve(''), personal ? 4500 : 2200)),
+        new Promise(resolve => setTimeout(() => resolve(''), story ? 10000 : personal ? 4500 : 2200)),
       ]);
     } catch (e) {
       spoken = '';
     }
     if (stopped || (host.isPaused && host.isPaused())) return;
-    const line = instrumentWords(fitLine(plan, spoken) || plan.say, currentInstrument());
+    const line = instrumentWords(
+      (story ? fitStory(spoken) : fitLine(plan, spoken)) || plan.say,
+      currentInstrument(),
+    );
     lastSpokenText = line;
     rememberSpeak(line);
+    if (story) storyUntil = Date.now() + 120000;
     host.speak(line, true, pace);
     if (host.pushAssistant) host.pushAssistant(line);
     demo(plan, line);
@@ -457,6 +483,8 @@ export function createCompanionSession(host) {
     // 上一句还没说完，不要再要下一句，也不要开麦。
     // 估的说话时间偶发卡住：超过 20 秒还没琴声就继续走，避免「开始弹」之后一直哑巴。
     if (!urgent && Date.now() < speakingUntil && Date.now() - lastPianoAt < 20000) return;
+    if (event === 'tick' && Date.now() < storyUntil
+        && (Date.now() < speakingUntil || (await isSpeaking()))) return;
     if (!urgent && busyCount > 0) return;
     if (host.isTyping && host.isTyping() && !urgent) return;
     if (!urgent && earHeld()) return;
