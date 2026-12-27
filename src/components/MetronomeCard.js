@@ -20,7 +20,8 @@ const {width: SCREEN_W} = Dimensions.get('window');
 const px = n => Math.round((n * SCREEN_W) / 375);
 
 // variant: 'companion' | 'detect'
-export default function MetronomeCard({style, variant = 'companion'}) {
+// tucked：旁边开着勾选清单时先收起；正在走拍就不收。
+export default function MetronomeCard({style, variant = 'companion', tucked = false}) {
   const {mode} = useTheme();
   const detect = variant === 'detect';
   const detectAccent = mode === 'dark' ? '#B595FF' : '#FF355F';
@@ -96,6 +97,8 @@ export default function MetronomeCard({style, variant = 'companion'}) {
     inputRange: [0.25, 1],
     outputRange: [1, 1.6],
   });
+
+  if (tucked && !running) return null;
 
   const detectLight = detect && mode === 'light';
   const cardTone = detect

@@ -40,6 +40,8 @@ import {
 import {getDeviceId, getPreviousUserId} from '../services/device';
 import {currentInstrument, instrumentName} from '../services/instrument';
 import InstrumentPickerModal from '../components/InstrumentPickerModal';
+import LanguagePickerModal from '../components/LanguagePickerModal';
+import {personaLanguage, withLanguage} from '../services/languages';
 
 const {width: SCREEN_W} = Dimensions.get('window');
 const px = n => Math.round((n * SCREEN_W) / 375);
@@ -52,37 +54,6 @@ const PERSONA_EXAMPLE =
   '说话风格：轻声细语、爱用鼓励的话\n' +
   '口头禅：我们慢慢来\n' +
   '对学生的态度：先肯定再纠正，从不凶';
-
-const SPEAK_LANG_OPTIONS = [
-  {key: 'zh', label: '中文', line: '中文'},
-  {key: 'en', label: '英语', line: '英语'},
-  {key: 'ja', label: '日语', line: '日语'},
-  {key: 'ko', label: '韩语', line: '韩语'},
-];
-
-function parseSpeakLang(persona) {
-  const m = String(persona || '').match(/(?:^|\n)\s*语言\s*[：:]\s*([^\n；;，,。]+)/);
-  if (!m) return 'zh';
-  const v = m[1].trim().toLowerCase();
-  if (/英|en/.test(v)) return 'en';
-  if (/日|ja|jp/.test(v)) return 'ja';
-  if (/韩|ko|kr/.test(v)) return 'ko';
-  return 'zh';
-}
-
-function upsertSpeakLangLine(persona, langKey) {
-  const opt = SPEAK_LANG_OPTIONS.find(o => o.key === langKey) || SPEAK_LANG_OPTIONS[0];
-  const line = `语言：${opt.line}`;
-  const text = String(persona || '');
-  if (/(?:^|\n)\s*语言\s*[：:]/.test(text)) {
-    return text.replace(/(?:^|\n)(\s*语言\s*[：:]\s*)([^\n]*)/, `\n${line}`).replace(/^\n/, '');
-  }
-  // 插在「说话风格」前；没有则放开头
-  if (/说话风格\s*[：:]/.test(text)) {
-    return text.replace(/(说话风格\s*[：:])/, `${line}\n$1`);
-  }
-  return text ? `${line}\n${text}` : line;
-}
 
 function emptyDraft() {
   return {
@@ -149,6 +120,7 @@ const AISettingsScreen = ({navigation, route}) => {
   const [recording, setRecording] = useState(false);
   const [voiceBusy, setVoiceBusy] = useState(false);
   const [instPicker, setInstPicker] = useState(false);
+  const [langOpen, setLangOpen] = useState(false);
   // 管理员可改任意角色；老师仅能改自己名下（含微信合并前的旧设备号）。
   const [canEditRent, setCanEditRent] = useState(!coachId);
   const recStartRef = useRef(0);
@@ -596,24 +568,19 @@ const AISettingsScreen = ({navigation, route}) => {
               <Text style={styles.hintMuted}>
                 AI 全程用所选语言说话（也会写入人设「语言：」一行）
               </Text>
-              <View style={styles.langRow}>
-                {SPEAK_LANG_OPTIONS.map(o => {
-                  const on = parseSpeakLang(draft.systemPrompt) === o.key;
-                  return (
-                    <TouchableOpacity
-                      key={o.key}
-                      style={[styles.langChip, on && styles.langChipOn]}
-                      activeOpacity={0.8}
-                      onPress={() =>
-                        set('systemPrompt', upsertSpeakLangLine(draft.systemPrompt, o.key))
-                      }>
-                      <Text style={[styles.langChipText, on && styles.langChipTextOn]}>
-                        {o.label}
-                      </Text>
-                    </TouchableOpacity>
-                  );
-                })}
-              </View>
+              <TouchableOpacity
+                style={styles.langPick}
+                activeOpacity={0.8}
+                accessibilityRole="button"
+                accessibilityLabel="选择陪伴语言"
+                onPress={() => setLangOpen(true)}>
+                <Text style={styles.langName}>{personaLanguage(draft.systemPrompt).name}</Text>
+                <Text style={styles.langNative}>{personaLanguage(draft.systemPrompt).native}</Text>
+                <Image
+                  source={dark ? Images.icRowArrowDark : Images.icRowArrowLight}
+                  style={styles.rowArrow}
+                />
+              </TouchableOpacity>
             </View>
 
             {/* 7. 分身人设 */}
@@ -666,6 +633,12 @@ const AISettingsScreen = ({navigation, route}) => {
           </View>
         </KeyboardAvoidingView>
       )}
+      <LanguagePickerModal
+        visible={langOpen}
+        value={personaLanguage(draft.systemPrompt).code}
+        onClose={() => setLangOpen(false)}
+        onSelect={code => set('systemPrompt', withLanguage(draft.systemPrompt, code))}
+      />
       <InstrumentPickerModal
         visible={instPicker}
         title="这个分身适用的乐器"
@@ -777,27 +750,17 @@ const makeStyles = (colors, dark) =>
       alignItems: 'center',
       justifyContent: 'space-between',
     },
-    langRow: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: px(10),
+    langPick: {
       marginTop: px(10),
-    },
-    langChip: {
-      height: px(24),
+      height: px(44),
+      borderRadius: px(10),
       paddingHorizontal: px(12),
-      borderRadius: px(4),
-      justifyContent: 'center',
-      backgroundColor: dark ? 'rgba(181,149,255,0.2)' : '#FFEAEF',
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: dark ? '#131444' : '#FAFAFA',
     },
-    langChipOn: {backgroundColor: dark ? '#7F47FE' : '#FF355F'},
-    langChipText: {
-      fontSize: px(12),
-      lineHeight: px(17),
-      fontWeight: '500',
-      color: dark ? '#B595FF' : '#FF355F',
-    },
-    langChipTextOn: {color: '#fff'},
+    langName: {fontSize: px(14), fontWeight: '600', color: dark ? '#B595FF' : '#FF355F'},
+    langNative: {flex: 1, marginLeft: px(8), fontSize: px(12), color: '#979797'},
     fillExample: {
       fontSize: px(14),
       lineHeight: px(20),

@@ -48,6 +48,7 @@ import LanhuCTA from '../components/LanhuCTA';
 const {width: SCREEN_W} = Dimensions.get('window');
 const px = n => Math.round((n * SCREEN_W) / 375);
 import TutuDetector, {TutuDetectorView} from 'tutu-detector';
+import {currentInstrument} from '../services/instrument';
 
 const SPEAK_COOLDOWN_MS = 3000; // 对应 AICoach.speakCooldownMs 默认 3000
 const ENCOURAGE_INTERVAL_MS = 25000; // 对应 aiTimer 鼓励间隔 ~25s
@@ -380,9 +381,26 @@ const DetectionScreen = ({navigation, route}) => {
     }
   };
 
+  // 每次回到这页都按当前乐器设一遍（在别的页换了乐器）。
+  useEffect(() => {
+    const apply = () => {
+      try {
+        if (TutuDetector && TutuDetector.setIgnoreHooked) {
+          TutuDetector.setIgnoreHooked(currentInstrument() === 'guzheng');
+        }
+      } catch (e) {}
+    };
+    apply();
+    return navigation?.addListener?.('focus', apply);
+  }, [navigation]);
+
   const onDetectorResult = e => {
     if (!aliveRef.current) return;
-    const r = e?.nativeEvent || {};
+    const r = {...(e?.nativeEvent || {})};
+    // 古筝本来就要勾着手指弹，不报勾指。
+    if (currentInstrument() === 'guzheng' && Array.isArray(r.errors)) {
+      r.errors = r.errors.filter(x => String(x).indexOf('勾指') < 0);
+    }
     // 原生预览就绪信号：隐藏占位、清除可能的权限灰屏标记。
     if (r.previewReady) {
       setCameraReady(true);

@@ -64,6 +64,7 @@ const ProfileScreen = ({navigation}) => {
   const [displayName, setName] = useState('音乐小达人');
   const [avatarUri, setAvatar] = useState(null);
   const [points, setPoints] = useState(0);
+  const [diamonds, setDiamonds] = useState(0);
   const [instrument, setInst] = useState(currentInstrument());
   const [instPicker, setInstPicker] = useState(false);
   // 没装微信就不显示微信登录；iOS 另给「通过 Apple 登录」
@@ -107,6 +108,7 @@ const ProfileScreen = ({navigation}) => {
           const w = await syncPracticeGuangbi(getDeviceId(), p);
           if (alive && w && w.ok && w.balance != null) {
             setPoints(Number(w.balance) || 0);
+            if (w.diamonds != null) setDiamonds(Number(w.diamonds) || 0);
             return;
           }
         } catch (e) {}
@@ -114,6 +116,7 @@ const ProfileScreen = ({navigation}) => {
           const w = await fetchWallet(getDeviceId());
           if (alive && w && w.ok && w.balance != null) {
             setPoints(Number(w.balance) || 0);
+            if (w.diamonds != null) setDiamonds(Number(w.diamonds) || 0);
             return;
           }
         } catch (e) {}
@@ -387,7 +390,10 @@ const ProfileScreen = ({navigation}) => {
           />
           <Text style={styles.pointsLabel}>总积分</Text>
           <Image source={Images.pfEye} style={styles.eyeIcon} />
-          <Text style={styles.pointsValue}>{points}</Text>
+          <Text style={styles.pointsValue}>
+            {points}
+            {diamonds ? <Text style={styles.pointsGems}>{`   💎 ${diamonds}`}</Text> : null}
+          </Text>
           <TouchableOpacity
             style={styles.rechargeBtn}
             activeOpacity={0.85}
@@ -563,6 +569,7 @@ const makeStyles = (colors, dark) =>
       color: '#FFFFFF',
     },
     eyeIcon: {position: 'absolute', left: px(63), top: px(14), width: px(16), height: px(16)},
+    pointsGems: {fontSize: px(15)},
     pointsValue: {
       position: 'absolute',
       left: px(19),

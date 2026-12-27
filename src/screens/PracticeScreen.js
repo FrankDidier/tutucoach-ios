@@ -168,6 +168,7 @@ const PracticeScreen = ({navigation}) => {
               <Image source={dark ? Images.practiceTileVipDark : Images.practiceTileVipLight} style={styles.tileImg} resizeMode="stretch" />
               <Text style={styles.tileTitle}>AI手型陪练</Text>
               <Text style={styles.tileSub}>会员专属</Text>
+              <Text style={styles.tileNote}>仅限于钢琴和古筝</Text>
             </TouchableOpacity>
 
             {/* 免费磁贴 (195,316) → 卡内 (180,48) */}
@@ -178,6 +179,7 @@ const PracticeScreen = ({navigation}) => {
               <Image source={dark ? Images.practiceTileFreeDark : Images.practiceTileFreeLight} style={styles.tileImg} resizeMode="stretch" />
               <Text style={[styles.tileTitle, styles.tileTitleFree]}>智能手型检测</Text>
               <Text style={[styles.tileSub, styles.tileSubFree]}>免费检测</Text>
+              <Text style={[styles.tileNote, styles.tileSubFree]}>仅限于钢琴和古筝</Text>
             </TouchableOpacity>
 
             {/* AI陪练模式 行：蓝湖 (30,456) 315×100 → 卡内 (15,188) */}
@@ -399,6 +401,14 @@ const makeStyles = (colors, dark) =>
       color: dark ? 'rgba(255,255,255,0.4)' : 'rgba(38,18,22,0.4)',
     },
     tileSubFree: {left: px(10)},
+    tileNote: {
+      position: 'absolute',
+      left: px(12),
+      top: px(55),
+      fontSize: 10,
+      lineHeight: px(15),
+      color: dark ? '#B595FF' : '#FF355F',
+    },
     // AI陪练模式：蓝湖 (30,456) 315×100 → 卡内 (15,188)
     companionRow: {
       position: 'absolute',

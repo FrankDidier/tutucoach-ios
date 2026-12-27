@@ -943,6 +943,9 @@ export default function ScoreEditorScreen({navigation, route}) {
         if (Array.isArray(r.manifest?.dividers)) {
           setDividers(normDividers(r.manifest.dividers));
         }
+        // 另一位老师刚改过的术语也一起换上。
+        if (Array.isArray(r.manifest?.term_translations)) setTerms(r.manifest.term_translations);
+        if (Array.isArray(r.manifest?.term_overlays)) setTermOverlays(r.manifest.term_overlays);
         if (quiet) return;
         Alert.alert(
           approvePending ? '已通过并发布' : '已保存',

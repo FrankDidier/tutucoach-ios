@@ -35,6 +35,7 @@ import {listStudents, syncRosterFromServer} from '../services/students';
 import {
   fetchReminders,
   savePieces,
+  saveStudentName,
   fetchLessonStudents,
 } from '../services/companionChat';
 
@@ -65,6 +66,9 @@ export default function StudentReminderScreen({navigation}) {
   const [freq, setFreq] = useState(45);
   const [saving, setSaving] = useState(false);
   const [loadingStudent, setLoadingStudent] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
+  // 打开时看到的那份：保存时一起交，另一台手机同时改的不会被盖掉。
+  const baseRef = useRef(null);
 
   // 曲目编辑弹窗
   const [editorOpen, setEditorOpen] = useState(false);
@@ -276,21 +280,7 @@ export default function StudentReminderScreen({navigation}) {
         ? {...prev, name: clean || prev.id.slice(-6)}
         : prev,
     );
-    // 写回服务端：保留已有曲目/频率，只更新 student_name（安卓同步时才能看到备注）
-    (async () => {
-      try {
-        const tid = getDeviceId();
-        const r = await fetchReminders(studentId, tid);
-        const ps = Array.isArray(r.pieces) ? r.pieces : [];
-        await savePieces(
-          tid,
-          studentId,
-          clean || studentId.slice(-6),
-          ps,
-          r.freqSec || 45,
-        );
-      } catch (e) {}
-    })();
+    saveStudentName(getDeviceId(), studentId, clean || studentId.slice(-6));
   };
 
   const renameStudent = stu => {
@@ -309,26 +299,53 @@ export default function StudentReminderScreen({navigation}) {
     );
   };
 
+  // shown：页面上显示的那份。旧数据补出来的「默认」曲目服务端没有，不能算进 base，
+  // 否则没改就保存会被当成「别人已经删了」而丢掉。
+  const takeServerCopy = (ps, sec, shown = ps) => {
+    const copy = arr => arr.map(p => ({name: p.name, lines: [...(p.lines || [])]}));
+    const list = copy(shown);
+    const f = Math.max(FREQ_MIN, Math.min(FREQ_MAX, sec || 45));
+    baseRef.current = {pieces: copy(ps), shown: list, freq: f};
+    setPieces(list);
+    setFreq(f);
+  };
+
   const selectStudent = async stu => {
     setSel(stu);
     setStep('edit');
+    setLoadFailed(false);
     setLoadingStudent(true);
-    try {
-      const r = await fetchReminders(stu.id, getDeviceId());
-      setFreq(Math.max(FREQ_MIN, Math.min(FREQ_MAX, r.freqSec || 45)));
-      let ps = Array.isArray(r.pieces) ? r.pieces : [];
-      // 兼容旧数据：只有无曲目的 reminders 时，塞进一个「默认」曲目方便编辑。
-      if (!ps.length && Array.isArray(r.reminders) && r.reminders.length) {
-        ps = [{name: '默认', lines: r.reminders}];
-      }
-      setPieces(ps.map(p => ({name: p.name, lines: [...(p.lines || [])]})));
-    } catch (e) {
-      setPieces([]);
-      setFreq(45);
-    } finally {
-      setLoadingStudent(false);
+    baseRef.current = null;
+    const r = await fetchReminders(stu.id, getDeviceId());
+    setLoadingStudent(false);
+    if (!r.ok) {
+      setLoadFailed(true);
+      return;
     }
+    // 兼容旧数据：只有无曲目的 reminders 时，塞进一个「默认」曲目方便编辑。
+    const shown =
+      !r.pieces.length && r.reminders.length ? [{name: '默认', lines: r.reminders}] : r.pieces;
+    takeServerCopy(r.pieces, r.freqSec, shown);
   };
+
+  // 从乐谱页回来，或别的老师刚改过：没有未保存的改动就换成最新的。
+  const freshRef = useRef(null);
+  freshRef.current = async () => {
+    const base = baseRef.current;
+    if (step !== 'edit' || !sel || !base || saving) return;
+    const dirty = () => JSON.stringify(piecesRef.current) !== JSON.stringify(base.shown) || freqRef.current !== base.freq;
+    if (dirty()) return;
+    const r = await fetchReminders(sel.id, getDeviceId());
+    if (r.ok && baseRef.current === base && !dirty() && r.pieces.length) takeServerCopy(r.pieces, r.freqSec);
+  };
+  const piecesRef = useRef(pieces);
+  piecesRef.current = pieces;
+  const freqRef = useRef(freq);
+  freqRef.current = freq;
+  useEffect(
+    () => navigation?.addListener?.('focus', () => freshRef.current && freshRef.current()),
+    [navigation],
+  );
 
   const stepFreq = delta => {
     setFreq(f => Math.max(FREQ_MIN, Math.min(FREQ_MAX, f + delta)));
@@ -351,6 +368,13 @@ export default function StudentReminderScreen({navigation}) {
     const name = editName.trim();
     if (!name) {
       Alert.alert('提示', '请填写曲目名称');
+      return;
+    }
+    // 和服务器认同一首的办法一致：不分大小写、不计多余空格，不然保存后两首会被并成一首。
+    const norm = n => (n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    const twin = pieces.find((p, i) => i !== editIdx && norm(p.name) === norm(name));
+    if (twin) {
+      Alert.alert('提示', `已经有「${twin.name}」了，直接编辑那一首就行。`);
       return;
     }
     const lines = editLines
@@ -412,6 +436,10 @@ export default function StudentReminderScreen({navigation}) {
       Alert.alert('提示', '请先选择一个学生');
       return;
     }
+    if (!baseRef.current) {
+      Alert.alert('还没加载出来', '先点「重新加载」，看到这个学生的曲目后再保存。');
+      return;
+    }
     const clean = pieces
       .map(p => ({
         name: (p.name || '').trim(),
@@ -420,8 +448,9 @@ export default function StudentReminderScreen({navigation}) {
       .filter(p => p.name);
     setSaving(true);
     try {
-      const ok = await savePieces(getDeviceId(), sel.id, sel.name, clean, freq);
-      if (ok) {
+      const r = await savePieces(getDeviceId(), sel.id, sel.name, clean, freq, baseRef.current);
+      if (r.ok) {
+        takeServerCopy(r.pieces, r.freqSec);
         Alert.alert('已保存', '该学生进入「AI 陪练模式」时即会播报这些重点。');
       } else {
         Alert.alert('保存失败', '网络异常，请稍后重试。');
@@ -451,6 +480,20 @@ export default function StudentReminderScreen({navigation}) {
     selectStudent(stu);
   };
 
+  const leaveEdit = () => {
+    const base = baseRef.current;
+    const changed =
+      base && (JSON.stringify(pieces) !== JSON.stringify(base.shown) || freq !== base.freq);
+    if (!changed) {
+      setStep('pick');
+      return;
+    }
+    Alert.alert('还没有保存', '刚才改的内容还没保存，要先保存吗？', [
+      {text: '不保存', style: 'destructive', onPress: () => setStep('pick')},
+      {text: '去保存', onPress: onSave},
+    ]);
+  };
+
   const totalLines = useMemo(
     () => pieces.reduce((n, p) => n + (p.lines ? p.lines.length : 0), 0),
     [pieces],
@@ -462,10 +505,10 @@ export default function StudentReminderScreen({navigation}) {
       <ScreenHeader
         title="陪练提示设置"
         onBack={() =>
-          step === 'edit' ? setStep('pick') : navigation?.goBack?.()
+          step === 'edit' ? leaveEdit() : navigation?.goBack?.()
         }
         right={
-          step === 'edit' && sel ? (
+          step === 'edit' && sel && !loadingStudent && !loadFailed ? (
             <TouchableOpacity
               onPress={onSave}
               disabled={saving}
@@ -594,6 +637,16 @@ export default function StudentReminderScreen({navigation}) {
               loadingStudent ? (
                 <View style={styles.center}>
                   <ActivityIndicator color={colors.primary} />
+                </View>
+              ) : loadFailed ? (
+                <View style={styles.center}>
+                  <Text style={styles.emptyHint}>网络不好，这个学生的设置没加载出来。</Text>
+                  <TouchableOpacity
+                    style={styles.retryBtn}
+                    activeOpacity={0.85}
+                    onPress={() => selectStudent(sel)}>
+                    <Text style={styles.retryText}>重新加载</Text>
+                  </TouchableOpacity>
                 </View>
               ) : (
                 <>
@@ -1153,6 +1206,15 @@ const makeStyles = (colors, dark) =>
       justifyContent: 'center',
     },
     saveBtnText: {color: '#fff', fontSize: 16, fontWeight: '700'},
+    retryBtn: {
+      height: px(40),
+      paddingHorizontal: px(28),
+      borderRadius: px(20),
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: colors.primary,
+    },
+    retryText: {color: '#fff', fontSize: px(14), fontWeight: '600'},
     saveHeader: {fontSize: 15, fontWeight: '700', color: colors.accent},
     modalBackdrop: {
       flex: 1,

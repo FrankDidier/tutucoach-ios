@@ -1,6 +1,6 @@
 // 陪练开口循环。规则在服务端：先问一句、按段落说一句、错了马上说、离开时带情绪。
 import {NativeModules} from 'react-native';
-import {chat, forgetCompanionProfile, planCompanion, refineTarot} from './companionChat';
+import {chat, fetchChecklist, forgetCompanionProfile, planCompanion, refineTarot} from './companionChat';
 import {fetchScore} from './score';
 import {setCompanionTarot} from './companionTarot';
 import {isSpeaking} from './voice';
@@ -148,7 +148,7 @@ export function createCompanionSession(host) {
   let ended = false;
   const timerLeft = () => Math.max(0, Math.round((host.timerLeftSec && host.timerLeftSec()) || 0));
   // 每个角色各自认识学生：问到哪、记住了什么，都按角色分开。
-  const planCompanionTick = body => planCompanion({coach_id: host.coachId ? host.coachId() || '' : '', ...(body || {})});
+  const planCompanionTick = body => planCompanion({coach_id: host.coachId ? host.coachId() || '' : '', checklist: 1, ...(body || {})});
   // 按住说话、键盘弹起时把麦让出来：系统听写和我们同时开麦会让 App 闪退。
   const earHolds = new Set();
   const earHeld = () => earHolds.size > 0;
@@ -280,6 +280,7 @@ export function createCompanionSession(host) {
       awaitingField = plan.profile.pending_field;
     }
     showChoices(plan);
+    if (host.onPlan) host.onPlan(plan);
     const pace = Number(plan.pace) || 1;
     if (plan.verbatim || !plan.instruction) {
       lastSpokenText = plan.say;
@@ -314,6 +315,8 @@ export function createCompanionSession(host) {
       spoken = '';
     }
     if (stopped || (host.isPaused && host.isPaused())) return;
+    // 连着勾了好几条：只说最后那一条的。
+    if (plan.stale && plan.stale()) return;
     const line = instrumentWords(
       (story ? fitStory(spoken) : fitLine(plan, spoken)) || plan.say,
       currentInstrument(),
@@ -341,11 +344,15 @@ export function createCompanionSession(host) {
   let scriptedScoreNotes = null;
 
   const loadPiece = async name => {
-    piece = name || '';
-    sections = [];
-    boxed = false;
-    scriptedScoreNotes = null;
+    const next = name || '';
     globals = host.globalLines ? host.globalLines() : [];
+    // 同一首重新拉：拿到新的才换，拉的途中、没拉到时都接着用手上这份分段。
+    if (next !== piece || !boxed) {
+      piece = next;
+      sections = [];
+      boxed = false;
+      scriptedScoreNotes = null;
+    }
     // Teacher-matching / simulator: tutu_piece.txt + tutu_score.json in tmp.
     try {
       if (Ear && Ear.readScriptFile) {
@@ -380,7 +387,10 @@ export function createCompanionSession(host) {
     } catch (e) {}
     if (!piece || !host.studentId) return;
     try {
+      const want = piece;
       const score = await fetchScore(host.studentId(), piece);
+      // 换曲很快时，旧曲晚到的段落不能盖住新曲。
+      if (want !== piece || !score || score.ok === false) return;
       const manifest = (score && (score.manifest || score)) || {};
       // line 只交给服务器认出并进重点里的旧框字；陪练只说「第几段」，不念框上的字
       const rawSecs = readingSections(
@@ -645,7 +655,7 @@ export function createCompanionSession(host) {
     if (plan.hold) {
       awaitingField = plan.field || asked || 'section_ok';
       // 问「这段练得怎么样」时他说的是别的事（问重点、说不想练、聊天）：照样接话，不能吞掉。
-      if (asked === 'section_ok' && host.onHeard && text.replace(/[\s，。！？、,.!?]/g, '').length >= 2) {
+      if ((asked === 'section_ok' || asked === 'section_next') && host.onHeard && text.replace(/[\s，。！？、,.!?]/g, '').length >= 2) {
         host.onHeard(text, {free: true});
         return;
       }
@@ -806,6 +816,9 @@ export function createCompanionSession(host) {
       event: 'said',
       text,
       sections: boxed ? sections.map(s => s.line) : [],
+      section_notes: boxed ? sections.map(s => s.note || '') : [],
+      globals,
+      instrument: currentInstrument(),
       boxed,
       typed: true,
       last_said: lastSpokenText,
@@ -814,6 +827,33 @@ export function createCompanionSession(host) {
     });
     if (!plan || !plan.intent || plan.intent === 'none') return null;
     return speakPlan(plan);
+  };
+
+  // 勾选清单。带 toggle 就是勾一条，TA 接一句、说下一步。
+  let checkSeq = 0;
+  const checklist = async extra => {
+    if (!host.studentId) return null;
+    const mine = extra && extra.toggle ? (checkSeq += 1) : checkSeq;
+    const doc = await fetchChecklist({
+      coach_id: host.coachId ? host.coachId() || '' : '',
+      student_id: host.studentId(),
+      piece: piece || host.pieceName(),
+      sections: boxed ? sections.map(s => s.line) : [],
+      section_notes: boxed ? sections.map(s => s.note || '') : [],
+      globals,
+      boxed,
+      instrument: currentInstrument(),
+      roll: Math.random(),
+      ...(extra || {}),
+    });
+    if (doc && doc.plan && !stopped && mine === checkSeq) {
+      awaitingField = '';
+      hideChoices();
+      const plan = {...doc.plan, stale: () => mine !== checkSeq};
+      // 清单先更新，话随后到。
+      speakPlan(plan).catch(() => {});
+    }
+    return doc;
   };
 
   // 打字或按住说的回答：和听到的回答走同一条路。
@@ -875,10 +915,13 @@ export function createCompanionSession(host) {
       awaitingField = '';
       start();
     },
-    async setPiece(name) {
+    // 老师改了重点或分段：换上新的，不打断现在说到哪。
+    reloadPiece: name => loadPiece(name),
+    async setPiece(name, onLoaded) {
       awaitingField = '';
       hideChoices();
       await loadPiece(name);
+      if (onLoaded) onLoaded();
       // 换曲后让服务端按新曲重出段落选项（分段练时）。
       return tick('piece_change');
     },
@@ -912,6 +955,7 @@ export function createCompanionSession(host) {
     noteAnswer,
     markVoice,
     noteSpoken,
+    checklist,
     said,
     answerTyped,
     volunteerSection,

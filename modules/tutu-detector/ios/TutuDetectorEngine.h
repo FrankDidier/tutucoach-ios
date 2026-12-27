@@ -12,6 +12,9 @@
 // 角度阈值（默认 20°，与安卓 DEFAULT_ANGLE_THRESHOLD 一致）。
 @property(nonatomic, assign) float angleThreshold;
 
+// 古筝：不判勾指。
+- (void)setIgnoreHooked:(BOOL)on;
+
 // —— 模板 ——
 // 用一张图片检测并设置左右手模板。返回 {hasLeft, hasRight, handCount}。
 - (NSDictionary *)setTemplateFromImagePath:(NSString *)path error:(NSError **)error;

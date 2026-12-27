@@ -47,15 +47,17 @@ export async function chat(
 
 /**
  * 拉取重点提示（含按曲目分组）。teacherId 可为空（取该生最新的一组）。
- * @returns {Promise<{reminders:string[], pieces:Array<{name:string,lines:string[]}>, freqSec:number}>}
+ * @returns {Promise<{ok:boolean, reminders:string[], pieces:Array<{name:string,lines:string[]}>, freqSec:number}>}
  */
 export async function fetchReminders(studentId, teacherId) {
-  const out = {reminders: [], pieces: [], freqSec: 45};
+  // ok=false 是没加载出来，不是「没有曲目」：页面不能拿这份空的去保存。
+  const out = {ok: false, reminders: [], pieces: [], freqSec: 45};
   try {
     const params = {student_id: studentId || ''};
     if (teacherId) params.teacher_id = teacherId;
     const resp = await getJson('/api/coach/reminders', params);
-    if (resp) {
+    if (resp && resp.ok !== false) {
+      out.ok = true;
       if (typeof resp.freqSec === 'number') out.freqSec = Math.max(10, resp.freqSec);
       if (Array.isArray(resp.reminders)) {
         out.reminders = resp.reminders
@@ -91,9 +93,11 @@ export async function generateLessonPlan(
   existingFocus = '',
   category = 'general',
   instrument = '',
+  requirement = '',
 ) {
   // 服务端生成 8 板块教案可能需 120~180s（含续写）；客户端给足 180s，失败自动重试一次。
   const body = {piece: piece || '', composer: composer || ''};
+  if (requirement) body.requirement = requirement;
   if (existingFocus) body.existing_focus = existingFocus;
   if (category) body.category = category;
   if (instrument) body.instrument = instrument;
@@ -126,10 +130,12 @@ export async function generateLessonSection(
   sectionContent = '',
   category = 'general',
   instrument = '',
+  requirement = '',
 ) {
   try {
     const body = {piece: piece || '', composer: composer || '', section: section || ''};
     if (sectionContent) body.section_content = sectionContent;
+    if (requirement) body.requirement = requirement;
     if (category) body.category = category;
     if (instrument) body.instrument = instrument;
     const resp = await postJson('/api/coach/lesson_plan/section', body, null, 90000);
@@ -151,6 +157,7 @@ export async function recommendPieces(
   category = 'general',
   avoid = [],
   instrument = '',
+  requirement = '',
 ) {
   try {
     const body = {
@@ -161,6 +168,7 @@ export async function recommendPieces(
       avoid: Array.isArray(avoid) ? avoid.filter(Boolean).slice(0, 40) : [],
     };
     if (instrument) body.instrument = instrument;
+    if (requirement) body.requirement = requirement;
     const resp = await postJson('/api/coach/recommend_pieces', body, null, 100000);
     if (!resp || !resp.ok) return {ok: false};
     const norm = a =>
@@ -183,27 +191,61 @@ export async function recommendPieces(
   }
 }
 
-/** 老师端保存某学生的「按曲目分组」重点 + 播报频率。 */
-export async function savePieces(teacherId, studentId, studentName, pieces, freqSec) {
+const cleanPieces = pieces =>
+  (Array.isArray(pieces) ? pieces : [])
+    .filter(p => p && p.name && p.name.trim())
+    .map(p => ({
+      name: p.name.trim(),
+      lines: (Array.isArray(p.lines) ? p.lines : []).map(s => String(s || '').trim()).filter(Boolean),
+    }));
+
+/**
+ * 老师端保存某学生的「按曲目分组」重点 + 播报频率。
+ * base 是打开页面时看到的那份：另一台手机同时改过的，服务端据此两边都留下。
+ * @returns {Promise<{ok:boolean, pieces:Array, freqSec:number}>} pieces 是合并后的清单
+ */
+export async function savePieces(teacherId, studentId, studentName, pieces, freqSec, base) {
   try {
-    const cleanPieces = (Array.isArray(pieces) ? pieces : [])
-      .filter(p => p && p.name && p.name.trim())
-      .map(p => ({
-        name: p.name.trim(),
-        lines: (Array.isArray(p.lines) ? p.lines : [])
-          .map(s => String(s || '').trim())
-          .filter(Boolean),
-      }));
     const resp = await postJson('/api/coach/reminders/save', {
       teacher_id: teacherId || '',
       student_id: studentId || '',
       student_name: studentName || '',
-      pieces: cleanPieces,
+      pieces: cleanPieces(pieces),
       freq_sec: Math.max(10, Math.min(600, freqSec || 45)),
+      ...(base ? {base_pieces: cleanPieces(base.pieces), base_freq: base.freq} : {}),
+    });
+    if (!resp || !resp.ok) return {ok: false};
+    return {
+      ok: true,
+      pieces: Array.isArray(resp.pieces) ? cleanPieces(resp.pieces) : cleanPieces(pieces),
+      freqSec: Number(resp.freqSec) || freqSec,
+    };
+  } catch (e) {
+    return {ok: false};
+  }
+}
+
+/** 只改备注名，不碰曲目和频率。 */
+export async function saveStudentName(teacherId, studentId, name) {
+  try {
+    const resp = await postJson('/api/coach/reminders/save', {
+      teacher_id: teacherId || '',
+      student_id: studentId || '',
+      student_name: name || '',
     });
     return !!(resp && resp.ok);
   } catch (e) {
     return false;
+  }
+}
+
+/** 勾选清单：打开 / 勾一条 / 重新勾。返回 {current, groups, plan}。 */
+export async function fetchChecklist(body) {
+  try {
+    const resp = await postJson('/api/companion/checklist', body || {}, null, 12000);
+    return resp && resp.ok && Array.isArray(resp.groups) ? resp : null;
+  } catch (e) {
+    return null;
   }
 }
 

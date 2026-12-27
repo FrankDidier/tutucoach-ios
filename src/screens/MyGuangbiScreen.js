@@ -28,6 +28,7 @@ export default function MyGuangbiScreen({navigation}) {
   const [yuan, setYuan] = useState(0);
   const [income, setIncome] = useState(0);
   const [cashout, setCashout] = useState(0);
+  const [diamonds, setDiamonds] = useState(0);
 
   useFocusEffect(
     useCallback(() => {
@@ -36,6 +37,7 @@ export default function MyGuangbiScreen({navigation}) {
         .then(r => {
           if (!r || !r.ok) return;
           setBalance(Number(r.balance) || 0);
+          setDiamonds(Number(r.diamonds) || 0);
           setYuan(
             r.yuan != null
               ? Number(r.yuan) || 0
@@ -111,6 +113,15 @@ export default function MyGuangbiScreen({navigation}) {
             <Text style={styles.tileLabel}>累计提现</Text>
             <Text style={styles.tileValue}>{cashout}</Text>
           </View>
+        </View>
+
+        <View style={styles.gemCard}>
+          <Text style={styles.gemIcon}>💎</Text>
+          <View style={styles.gemTexts}>
+            <Text style={styles.gemTitle}>我的光钻</Text>
+            <Text style={styles.gemSub}>平台赠送，用来解锁 AI 角色，不能提现</Text>
+          </View>
+          <Text style={styles.gemValue}>{diamonds}</Text>
         </View>
 
         <View style={styles.menu}>
@@ -247,6 +258,20 @@ function makeStyles(colors, dark) {
       fontWeight: '700',
       color: text,
     },
+    gemCard: {
+      marginTop: px(15),
+      height: px(70),
+      borderRadius: px(10),
+      paddingHorizontal: px(15),
+      flexDirection: 'row',
+      alignItems: 'center',
+      backgroundColor: panel,
+    },
+    gemIcon: {fontSize: px(24)},
+    gemTexts: {flex: 1, marginLeft: px(10)},
+    gemTitle: {fontSize: px(14), lineHeight: px(20), fontWeight: '600', color: text},
+    gemSub: {fontSize: px(11), lineHeight: px(16), color: '#979797'},
+    gemValue: {fontSize: px(24), lineHeight: px(34), fontWeight: '700', color: dark ? '#B595FF' : '#FF355F'},
     menu: {
       marginTop: px(15),
       borderRadius: px(10),

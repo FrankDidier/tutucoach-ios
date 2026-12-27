@@ -190,17 +190,16 @@ export default function RechargeScreen({navigation}) {
           </Text>
         </TouchableOpacity>
         <TouchableOpacity activeOpacity={0.9} disabled={busy} onPress={onConfirm}>
-          <LinearGradient
-            colors={[colors.primaryGradientStart, colors.primaryGradientEnd]}
-            start={{x: 0, y: 0}}
-            end={{x: 1, y: 0}}
-            style={styles.cta}>
-            {busy ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.ctaText}>确认充值</Text>
-            )}
-          </LinearGradient>
+          <View style={[styles.cta, {overflow: 'hidden'}]}>
+            <LinearGradient
+              colors={[colors.primaryGradientStart, colors.primaryGradientEnd]}
+              start={{x: 0, y: 0}}
+              end={{x: 1, y: 0}}
+              style={StyleSheet.absoluteFill}
+            />
+            <Text style={[styles.ctaText, busy && {opacity: 0}]}>确认充值</Text>
+            {busy ? <ActivityIndicator color="#fff" style={StyleSheet.absoluteFill} /> : null}
+          </View>
         </TouchableOpacity>
       </View>
     </EdgeSafeArea>

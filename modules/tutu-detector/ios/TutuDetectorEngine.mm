@@ -44,6 +44,10 @@ using tutucoach::HandAssignment;
   _analyzer.setAngleThreshold(angleThreshold);
 }
 
+- (void)setIgnoreHooked:(BOOL)on {
+  _analyzer.setIgnoreHooked(on);
+}
+
 #pragma mark - 模型
 
 - (NSString *)modelPath {

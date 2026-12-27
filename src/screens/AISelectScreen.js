@@ -69,6 +69,7 @@ const AISelectScreen = ({navigation, route}) => {
   const [remoteCoaches, setRemoteCoaches] = useState(null);
   const [wallet, setWallet] = useState({
     balance: 0,
+    diamonds: 0,
     unlocked: [],
     unlockExpires: {},
     freeUses: null,
@@ -89,6 +90,7 @@ const AISelectScreen = ({navigation, route}) => {
       if (w && w.ok) {
         setWallet({
           balance: Number(w.balance) || 0,
+          diamonds: Number(w.diamonds) || 0,
           unlocked: Array.isArray(w.unlocked) ? w.unlocked : [],
           unlockExpires: w.unlockExpires || {},
           freeUses: freeUsesFromWallet(w),
@@ -131,18 +133,26 @@ const AISelectScreen = ({navigation, route}) => {
           ? Number(wallet.freeUses.remaining)
           : 0;
       const bal = Number(wallet.balance) || 0;
+      const gems = Number(wallet.diamonds) || 0;
+      const useGems = Math.min(gems, price);
+      const cost = [
+        useGems ? `${useGems} 光钻` : '',
+        price > useGems ? `${price - useGems} 光币` : '',
+      ]
+        .filter(Boolean)
+        .join(' + ');
       // 有免费次数时不要求光币余额；否则余额不足才拦截。
-      if (freeLeft <= 0 && bal < price) {
+      if (freeLeft <= 0 && bal + gems < price) {
         Alert.alert(
           '光币不够',
-          `解锁「${picked.name}」需要 ${price} 光币，当前 ${bal} 光币。订阅可获得光币。`,
+          `解锁「${picked.name}」需要 ${price} 光币，当前 ${gems ? `${gems} 光钻 + ` : ''}${bal} 光币。订阅可获得光币。`,
         );
         return;
       }
       const msg =
         freeLeft > 0
-          ? `本月还有 ${freeLeft} 次免费解锁，确认免费使用「${picked.name}」一整天？\n（不扣光币；到期后需再解锁）`
-          : `用 ${price} 光币解锁「${picked.name}」一整天？到期后需再花光币。`;
+          ? `本月还有 ${freeLeft} 次免费解锁，确认免费使用「${picked.name}」一整天？\n（不扣光钻和光币；到期后需再解锁）`
+          : `用 ${cost}解锁「${picked.name}」一整天？到期后需再解锁。`;
       const go = await new Promise(resolve => {
         Alert.alert(
           freeLeft > 0 ? '免费解锁' : '解锁角色',
@@ -165,7 +175,8 @@ const AISelectScreen = ({navigation, route}) => {
           return;
         }
         setWallet(prev => ({
-          balance: Number(r.balance) || prev.balance,
+          balance: r.balance != null ? Number(r.balance) || 0 : prev.balance,
+          diamonds: r.diamonds != null ? Number(r.diamonds) || 0 : prev.diamonds,
           unlocked: Array.from(new Set([...(prev.unlocked || []), selected])),
           unlockExpires: {
             ...(prev.unlockExpires || {}),
@@ -241,7 +252,12 @@ const AISelectScreen = ({navigation, route}) => {
       <ScreenHeader
         title="AI选择"
         onBack={() => navigation?.goBack?.()}
-        right={<Text style={styles.walletHint}>{wallet.balance || 0} 光币</Text>}
+        right={
+          <Text style={styles.walletHint}>
+            {wallet.diamonds ? `💎${wallet.diamonds} · ` : ''}
+            {wallet.balance || 0} 光币
+          </Text>
+        }
       />
 
       <ScrollView

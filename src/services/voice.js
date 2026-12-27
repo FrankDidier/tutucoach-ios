@@ -99,7 +99,12 @@ export function speak(
 ) {
   if (!text) return;
   // 逐句语种优先：文字里已经能确定语种时以文字为准；否则退回调用方传入的 lang（角色配置）。
-  const effLang = detectSpeakLang(text) || lang || 'auto';
+  const seen = detectSpeakLang(text);
+  // 俄文、阿拉伯文这些这里认不出：角色就是说这种语言时照角色的，角色说中文时交给服务端认。
+  const role = lang || 'auto';
+  const effLang = seen
+    ? seen === 'en' && !/^(?:zh|yue|ja|ko|auto)$/.test(role) ? role : seen
+    : role === 'zh' && /[^\x00-\x7f\u3000-\u303f\uff00-\uffef\u2010-\u203b]/.test(text) ? 'auto' : role;
   // iOS 首选原生合成器/声音复刻。
   const native = iosNativeTts();
   if (native) {

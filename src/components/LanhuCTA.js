@@ -19,17 +19,17 @@ export default function LanhuCTA({title, onPress, disabled, loading, fontSize = 
         {backgroundColor: dark ? '#040428' : '#FFFFFF', paddingBottom: Math.max(insets.bottom, px(8))},
       ]}>
       <TouchableOpacity activeOpacity={0.9} disabled={disabled || loading} onPress={onPress}>
-        <LinearGradient
-          colors={dark ? ['#B595FF', '#7F47FE'] : ['#FF7A9A', '#FF355F']}
-          start={{x: 0.5, y: 0}}
-          end={{x: 0.5, y: 1}}
-          style={[styles.btn, disabled && styles.btnOff]}>
-          {loading ? (
-            <ActivityIndicator color="#FFFFFF" />
-          ) : (
-            <Text style={[styles.text, {fontSize: px(fontSize)}]}>{title}</Text>
-          )}
-        </LinearGradient>
+        {/* 文字、转圈不能放进渐变里互换：新架构下换回来的文字会丢，按钮变成一条空白。 */}
+        <View style={[styles.btn, disabled && styles.btnOff]}>
+          <LinearGradient
+            colors={dark ? ['#B595FF', '#7F47FE'] : ['#FF7A9A', '#FF355F']}
+            start={{x: 0.5, y: 0}}
+            end={{x: 0.5, y: 1}}
+            style={StyleSheet.absoluteFill}
+          />
+          <Text style={[styles.text, {fontSize: px(fontSize)}, loading && styles.hidden]}>{title}</Text>
+          {loading ? <ActivityIndicator color="#FFFFFF" style={StyleSheet.absoluteFill} /> : null}
+        </View>
       </TouchableOpacity>
     </View>
   );
@@ -37,7 +37,8 @@ export default function LanhuCTA({title, onPress, disabled, loading, fontSize = 
 
 const styles = StyleSheet.create({
   bar: {paddingTop: px(8), paddingHorizontal: px(16)},
-  btn: {height: px(44), borderRadius: px(22), alignItems: 'center', justifyContent: 'center'},
+  btn: {height: px(44), borderRadius: px(22), alignItems: 'center', justifyContent: 'center', overflow: 'hidden'},
   btnOff: {opacity: 0.6},
+  hidden: {opacity: 0},
   text: {color: '#FFFFFF', fontSize: px(16), lineHeight: px(24), fontWeight: '600'},
 });

@@ -88,6 +88,9 @@ class HandPoseAnalyzer {
   void setAngleThreshold(float threshold) { angle_threshold_ = threshold; }
   float getAngleThreshold() const { return angle_threshold_; }
 
+  // 古筝本来就要勾着手指弹：不判勾指，也不把它算成不匹配。
+  void setIgnoreHooked(bool on) { ignore_hooked_ = on; }
+
   // ==================== 匹配判定（2.0.12.1 verbatim） ====================
   MatchResult analyzeDualHandMatch();
   MatchResult analyzeHandMatch(const std::vector<Point>& tmpl,
@@ -130,6 +133,7 @@ class HandPoseAnalyzer {
   bool has_current_right_ = false;
 
   float angle_threshold_ = DEFAULT_ANGLE_THRESHOLD;
+  bool ignore_hooked_ = false;
 };
 
 }  // namespace tutucoach

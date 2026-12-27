@@ -40,6 +40,11 @@ RCT_EXPORT_METHOD(setAngleThreshold:(double)threshold) {
   [TutuDetectorEngine shared].angleThreshold = (float)threshold;
 }
 
+// 古筝模式不判勾指。
+RCT_EXPORT_METHOD(setIgnoreHooked:(BOOL)on) {
+  [[TutuDetectorEngine shared] setIgnoreHooked:on];
+}
+
 // 重新激活音频会话。每次「兔兔说话」前由 JS 调用一次：
 // 系统相机/相册选择器、来电、其它 App 等都可能在不触发「App 回到前台」的情况下
 // 把我们在 AppDelegate 激活的 Playback 会话改掉或停掉，导致 TTS 没声音。

@@ -30,7 +30,7 @@ import {getItem, setItem} from '../services/storage';
 import {syncPractice} from '../services/account';
 import {chat, fetchReminders, refineTarot, saveCompanionProfile} from '../services/companionChat';
 import {createCompanionSession, fixPianoAsr} from '../services/companionSession';
-import {loadChecks, toggleCheck} from '../services/practiceChecklist';
+import {parseSpeakLang} from '../services/languages';
 import {clearCompanionTarot, setCompanionTarot} from '../services/companionTarot';
 import {pickFromGallery} from '../services/imagePicker';
 import {
@@ -75,19 +75,6 @@ function chatLines(s) {
   return out.slice(0, 5).map(x => (x.length > 80 ? x.slice(0, 80) : x));
 }
 
-// 从分身人设(systemPrompt)里的「语言：中文/英语/日语/韩语」一行解析朗读语言。
-// 与 AISettingsScreen.parseSpeakLang 保持一致：海马濑人=日语，须念日文开场白才正确。
-function parseSpeakLang(persona) {
-  const m = String(persona || '').match(
-    /(?:^|\n)\s*语言\s*[：:]\s*([^\n；;，,。]+)/,
-  );
-  if (!m) return 'zh';
-  const v = m[1].trim().toLowerCase();
-  if (/英|en/.test(v)) return 'en';
-  if (/日|ja|jp/.test(v)) return 'ja';
-  if (/韩|ko|kr/.test(v)) return 'ko';
-  return 'zh';
-}
 import {
   getSelectedCoachId,
   getCachedCoachAvatarUri,
@@ -104,6 +91,7 @@ import {
 import {fetchCoaches} from '../services/coach';
 import {fetchWallet} from '../services/guangbi';
 import {currentInstrument, instrumentWords, loadInstrument} from '../services/instrument';
+import ChecklistPanel from '../components/ChecklistPanel';
 import MetronomeCard from '../components/MetronomeCard';
 import {createActiveTimer} from '../utils/activeTimer';
 import {onPracticeEnd} from '../services/companion';
@@ -170,7 +158,10 @@ export default function CompanionScreen({navigation}) {
   const [choices, setChoices] = useState(null);
   const [picked, setPicked] = useState('');
   const [showChecks, setShowChecks] = useState(false);
-  const [checks, setChecks] = useState({});
+  const [checkDoc, setCheckDoc] = useState(null);
+  const [checkFailed, setCheckFailed] = useState(false);
+  const showChecksRef = useRef(false);
+  const checkDocRef = useRef(null);
   const [taking, setTaking] = useState(false);
   const choicesIn = useRef(new Animated.Value(0)).current;
   const talkRef = useRef(null);
@@ -250,7 +241,7 @@ export default function CompanionScreen({navigation}) {
         (!expired && !!(coach && coach.unlocked)) ||
         (!expired && !!(w && (w.unlocked || []).includes(id)));
       if (!unlocked && aliveRef.current) {
-        Alert.alert('角色已到期', '解锁已过一天，请再花光币解锁一整天。', [
+        Alert.alert('角色已到期', '解锁已过一天，请再用光钻或光币解锁一整天。', [
           {text: '去解锁', onPress: () => navigation.navigate('AISelect')},
         ]);
       }
@@ -388,6 +379,8 @@ export default function CompanionScreen({navigation}) {
         const tipMode = (await getItem(TIP_FREQ_KEY)) || 'normal';
         tipFreqModeRef.current = tipMode;
         const r = await fetchReminders(studentIdRef.current, null);
+        // 第一次没拉到：先开场，过几秒再补上曲目和重点。
+        if (!r.ok) firstLoadFailedRef.current = true;
         teacherFreqRef.current = Math.max(10, r.freqSec || 45);
         freqRef.current = applyTipFreq(teacherFreqRef.current, tipFreqModeRef.current);
         piecesRef.current = r.pieces || [];
@@ -451,6 +444,18 @@ export default function CompanionScreen({navigation}) {
             focusAt: Date.now(),
           });
         },
+        onPlan: plan => {
+          if (!aliveRef.current) return;
+          if (plan.show_checklist) {
+            openChecks();
+            return;
+          }
+          // TA 带着往下一段走了：清单开着就跟过去。
+          const doc = checkDocRef.current;
+          if (showChecksRef.current && doc && Number.isInteger(plan.section) && plan.section !== doc.current) {
+            loadChecks();
+          }
+        },
         pushAssistant: text => pushHistory('assistant', text),
         onHeard: (text, opts) => {
           if (opts && opts.profile) {
@@ -493,12 +498,15 @@ export default function CompanionScreen({navigation}) {
 
   // 从「切换分身」页返回后（再次获得焦点），刷新所选角色的名称/背景/音色。
   // 首次进入的焦点由初始化负责，这里跳过。
+  const reloadPiecesRef = useRef(null);
+  const firstLoadFailedRef = useRef(false);
   useEffect(() => {
     const reloadPieces = async () => {
       try {
         const sid = studentIdRef.current || getDeviceId();
         const r = await fetchReminders(sid, null);
-        if (!aliveRef.current) return;
+        // 没加载出来就接着用手上这份，不能把曲目清空。
+        if (!aliveRef.current || !r.ok) return;
         teacherFreqRef.current = Math.max(10, r.freqSec || 45);
         freqRef.current = applyTipFreq(teacherFreqRef.current, tipFreqModeRef.current);
         const next = r.pieces || [];
@@ -510,6 +518,11 @@ export default function CompanionScreen({navigation}) {
           applyPiece(pieceIdxRef.current);
           setPieces(next);
           setPieceIdx(pieceIdxRef.current);
+          // 老师刚改过重点、分段：清单按新的来。
+          if (roundRef.current && roundRef.current.reloadPiece) {
+            await roundRef.current.reloadPiece(next[pieceIdxRef.current].name);
+            if (showChecksRef.current) loadChecks();
+          }
         } else {
           remindersRef.current = r.reminders || [];
           setPieces([]);
@@ -517,6 +530,12 @@ export default function CompanionScreen({navigation}) {
         }
       } catch (e) {}
     };
+    reloadPiecesRef.current = reloadPieces;
+    const retry = setInterval(async () => {
+      if (!firstLoadFailedRef.current || !roundRef.current) return;
+      await reloadPieces();
+      if (piecesRef.current.length) firstLoadFailedRef.current = false;
+    }, 5000);
     const unsubFocus = navigation.addListener('focus', () => {
       focusCountRef.current += 1;
       scoreViewerOpenRef.current = false;
@@ -557,6 +576,7 @@ export default function CompanionScreen({navigation}) {
       else if (next === 'active') roundRef.current.onForeground();
     });
     return () => {
+      clearInterval(retry);
       unsubFocus();
       unsubBlur();
       unsubLeave();
@@ -625,7 +645,13 @@ export default function CompanionScreen({navigation}) {
         setItem(PIECE_KEY + studentIdRef.current, piecesRef.current[i].name || '').catch(() => {});
         applyPiece(i);
         setPieceIdx(i);
-        if (roundRef.current) roundRef.current.setPiece(piecesRef.current[i].name);
+        checkDocRef.current = null;
+        setCheckDoc(null);
+        if (roundRef.current) {
+          roundRef.current.setPiece(piecesRef.current[i].name, () => {
+            if (showChecksRef.current) loadChecks();
+          });
+        }
       },
     }));
     opts.push({text: '取消', style: 'cancel'});
@@ -763,6 +789,9 @@ export default function CompanionScreen({navigation}) {
 
   // 「要注意什么」「重点是什么」：照老师的原话按编号说，不让角色自己编。
   const POINT_WORDS = /重点|注意(?:些|点)?什么|要注意|老师(?:说|讲|交代)了?什么/;
+  // 「我弹得怎么样」：带他对着老师的重点一条条勾。「下一段」也由陪练规则接。
+  const HOW_WORDS = /(?:弹|拉|唱|练)(?:得|的|地)?(?:还)?(?:怎么样|怎样|咋样|如何|好不好|好听吗|行不行|行吗|可以吗|对不对|对吗|好吗|不错吧|棒不棒|棒吗)|进步了?[吗没]|有没有进步|(?:我|这段|这遍)(?:弹|拉|唱|练)(?:好|会|对)了?(?:吗|没有|没)$/;
+  const NEXT_WORDS = /^(?:好了?|那|我们|可以)*(?:去|进入|练|弹|拉|唱|来)?下一段(?:吧|了|呗)?[。！!～~]*$/;
   // 「先分段练」「老师让整首弹」：问题放下以后才说，也按他说的改练法，不当闲聊。
   const MODE_WORDS = /分段|整首|一段一段|从头到尾|[分奋粉份][段锻断]|(?:练|弹|换到?|去|从|先|跳到)第[\d一二两三四五六七八九十]+段|换(?:一|个|别的|另一)?个?段|练(?:哪|别的|其他的?|另一)一?段/;
   // 「不练了」「明天再练」：定了时间就哄他坚持，没定时间就道别并停下。和服务端的规则一致。
@@ -812,6 +841,16 @@ export default function CompanionScreen({navigation}) {
     ) {
       showUser(text);
       ruleOrChat(text, () => round.said(text));
+      return;
+    }
+    if (round && round.said && HOW_WORDS.test(text.replace(/[\s，。！？!?,.~～]/g, ''))) {
+      showUser(text);
+      ruleOrChat(text, () => round.said(text));
+      return;
+    }
+    if (round && round.said && !awaiting && NEXT_WORDS.test(text.replace(/\s/g, ''))) {
+      showUser(text);
+      ruleOrChat(text, async () => (await round.said(text)) || round.volunteerSection(text));
       return;
     }
     if (round && round.wantsEnd && END_WORDS.test(text.replace(/\s/g, ''))) {
@@ -1147,36 +1186,68 @@ export default function CompanionScreen({navigation}) {
   const pieceName =
     pieceIdx >= 0 && pieceIdx < pieces.length ? pieces[pieceIdx].name : '全部';
 
-  useEffect(() => {
-    let alive = true;
-    const sid = studentIdRef.current || '';
-    loadChecks(sid, pieceName).then(o => {
-      if (alive) setChecks(o || {});
-    });
-    return () => {
-      alive = false;
+  // ============ 勾选清单 ============
+  const putChecks = doc => {
+    if (!aliveRef.current) return;
+    setCheckFailed(!doc);
+    if (!doc) return;
+    checkDocRef.current = doc;
+    setCheckDoc(doc);
+  };
+  const loadChecks = async extra => {
+    const round = roundRef.current;
+    if (!round || !round.checklist) {
+      setCheckFailed(true);
+      return;
+    }
+    setCheckFailed(false);
+    putChecks(await round.checklist(extra));
+  };
+  const openChecks = () => {
+    showChecksRef.current = true;
+    setShowChecks(true);
+    loadChecks();
+    scrollToEnd();
+  };
+  // 自己点开的：老师可能刚在另一台手机上改过重点，顺便拉一次最新的。
+  const tapChecks = () => {
+    if (showChecksRef.current) {
+      closeChecks();
+      return;
+    }
+    openChecks();
+    if (reloadPiecesRef.current) reloadPiecesRef.current();
+  };
+  const closeChecks = () => {
+    showChecksRef.current = false;
+    setShowChecks(false);
+  };
+  const toggleSeq = useRef(0);
+  const onToggleCheck = async item => {
+    const round = roundRef.current;
+    const before = checkDocRef.current;
+    if (!round || !before) return;
+    const seq = (toggleSeq.current += 1);
+    const done = !item.done;
+    // 先打上勾再等网络，手感要跟手。
+    const next = {
+      ...before,
+      groups: before.groups.map(g => {
+        if (!g.items.some(x => x.id === item.id)) return g;
+        const items = g.items.map(x => (x.id === item.id ? {...x, done} : x));
+        return {...g, items, done: items.filter(x => x.done).length};
+      }),
     };
-  }, [pieceName]);
-
-  const checkTasks = useMemo(() => {
-    const lines = (remindersRef.current || []).map(s => String(s || '').trim()).filter(Boolean);
-    const out = [];
-    lines.forEach((line, i) => out.push({id: 'r' + i, label: line}));
-    ['热身完成', '练好这一段', '完整过一遍'].forEach((label, i) => {
-      out.push({id: 't' + i, label});
-    });
-    const seen = new Set();
-    return out.filter(t => {
-      if (seen.has(t.label)) return false;
-      seen.add(t.label);
-      return true;
-    });
-  }, [pieceName, pieces, pieceIdx, showChecks]);
-
-  const onToggleCheck = async id => {
-    const sid = studentIdRef.current || '';
-    const next = await toggleCheck(sid, pieceName, id);
-    setChecks(next || {});
+    checkDocRef.current = next;
+    setCheckDoc(next);
+    const doc = await round.checklist({toggle: item.id, done});
+    if (!aliveRef.current) return;
+    if (!doc) {
+      flashHint('网络不好，这一勾没存上，再点一次');
+      loadChecks();
+      return;
+    }
+    if (seq === toggleSeq.current) putChecks(doc);
   };
 
   const remoteSource = uri => {
@@ -1270,7 +1341,7 @@ export default function CompanionScreen({navigation}) {
             </Text>
           </TouchableOpacity>
           <View style={styles.aiGeneratedBadge}>
-            <Text style={styles.aiGeneratedBadgeText}>AI生成·仅供参考</Text>
+            <Text style={styles.aiGeneratedBadgeText}>{'AI生成\n仅供参考'}</Text>
           </View>
           <View style={{flex: 1}} />
           <TouchableOpacity
@@ -1284,14 +1355,14 @@ export default function CompanionScreen({navigation}) {
           {/* 蓝湖仅「学生码 + 音量」；换背景走长按背景图（见上方） */}
           <TouchableOpacity
             onPress={askForget}
-            style={[styles.iconCircle, {marginRight: 10}]}
+            style={[styles.iconCircle, {marginRight: 7}]}
             accessibilityLabel="重新认识">
             <Text style={styles.forgetIcon}>↺</Text>
           </TouchableOpacity>
           <TouchableOpacity onPress={showMyCode} style={styles.iconCircle}>
             <Image source={Images.companionCode} style={styles.headerIcon} resizeMode="contain" />
           </TouchableOpacity>
-          <TouchableOpacity onPress={toggleMute} style={[styles.iconCircle, {marginLeft: 10}]}>
+          <TouchableOpacity onPress={toggleMute} style={[styles.iconCircle, {marginLeft: 7}]}>
             <Image
               source={Images.companionVolume}
               style={[styles.headerIcon, muted && {opacity: 0.35}]}
@@ -1344,7 +1415,7 @@ export default function CompanionScreen({navigation}) {
                 <Text style={styles.pieceViewBtn}>看乐谱</Text>
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity onPress={() => setShowChecks(v => !v)}>
+            <TouchableOpacity onPress={tapChecks}>
               <Text style={styles.pieceViewBtn}>{showChecks ? '收起勾选' : '勾选'}</Text>
             </TouchableOpacity>
           </View>
@@ -1352,33 +1423,20 @@ export default function CompanionScreen({navigation}) {
         {pieces.length === 0 ? (
           <View style={styles.pieceBar}>
             <View style={{flex: 1}} />
-            <TouchableOpacity onPress={() => setShowChecks(v => !v)}>
+            <TouchableOpacity onPress={tapChecks}>
               <Text style={styles.pieceViewBtn}>{showChecks ? '收起勾选' : '勾选'}</Text>
             </TouchableOpacity>
           </View>
         ) : null}
         {showChecks ? (
-          <View style={styles.checkPanel}>
-            <Text style={styles.checkTitle}>练完自己打个勾</Text>
-            {checkTasks.map(t => {
-              const on = !!checks[t.id];
-              return (
-                <TouchableOpacity
-                  key={t.id}
-                  style={styles.checkRow}
-                  onPress={() => onToggleCheck(t.id)}
-                  accessibilityRole="checkbox"
-                  accessibilityState={{checked: on}}>
-                  <View style={[styles.checkBox, on && styles.checkBoxOn]}>
-                    {on ? <Text style={styles.checkMark}>✓</Text> : null}
-                  </View>
-                  <Text style={[styles.checkLabel, on && styles.checkLabelOn]} numberOfLines={2}>
-                    {t.label}
-                  </Text>
-                </TouchableOpacity>
-              );
-            })}
-          </View>
+          <ChecklistPanel
+            doc={checkDoc}
+            failed={checkFailed}
+            onRetry={() => loadChecks()}
+            onToggle={onToggleCheck}
+            onReset={section => loadChecks({reset: section})}
+            onClose={closeChecks}
+          />
         ) : null}
 
         {/* 对话区 */}
@@ -1408,7 +1466,7 @@ export default function CompanionScreen({navigation}) {
         </ScrollView>
 
         {/* 大号节拍器 */}
-        <MetronomeCard style={styles.metro} />
+        <MetronomeCard style={styles.metro} tucked={showChecks} />
 
         {/* 主动收听键：稳包关掉认谱，不显示认真听。 */}
         {EAR_LISTEN ? <View style={styles.takeBar}>
@@ -1560,7 +1618,7 @@ const makeStyles = colors =>
     paddingHorizontal: 10,
     paddingVertical: 10,
   },
-  backBtn: {width: 38, height: 40, justifyContent: 'center'},
+  backBtn: {width: 28, height: 40, justifyContent: 'center'},
   backIcon: {color: '#fff', fontSize: 30},
   namePill: {
     flexDirection: 'row',
@@ -1570,14 +1628,15 @@ const makeStyles = colors =>
     paddingRight: 10,
     borderRadius: 16,
     backgroundColor: 'rgba(0,0,0,0.2)',
-    maxWidth: 124,
+    maxWidth: 116,
+    flexShrink: 1,
   },
   timerPill: {
     height: 30,
     minWidth: 64,
     paddingHorizontal: 10,
     borderRadius: 15,
-    marginRight: 10,
+    marginRight: 7,
     backgroundColor: 'rgba(0,0,0,0.2)',
     alignItems: 'center',
     justifyContent: 'center',
@@ -1591,7 +1650,7 @@ const makeStyles = colors =>
     marginRight: 6,
     backgroundColor: 'rgba(255,255,255,0.15)',
   },
-  coachName: {color: '#fff', fontSize: 14, fontWeight: '600', maxWidth: 80},
+  coachName: {color: '#fff', fontSize: 14, fontWeight: '600', maxWidth: 80, flexShrink: 1},
   iconCircle: {
     width: 30,
     height: 30,
@@ -1611,42 +1670,18 @@ const makeStyles = colors =>
   },
   pieceText: {color: '#fff', fontSize: 13},
   pieceViewBtn: {color: '#FFE3A1', fontSize: 12.5, fontWeight: '700', marginLeft: 10},
-  checkPanel: {
-    marginHorizontal: 12,
-    marginTop: 8,
-    marginBottom: 4,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: 'rgba(0,0,0,0.45)',
-  },
-  checkTitle: {color: '#FFE3A1', fontSize: 13, fontWeight: '700', marginBottom: 8},
-  checkRow: {flexDirection: 'row', alignItems: 'center', paddingVertical: 6},
-  checkBox: {
-    width: 22,
-    height: 22,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: 'rgba(255,255,255,0.55)',
-    marginRight: 10,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  checkBoxOn: {backgroundColor: colors.primary, borderColor: colors.primary},
-  checkMark: {color: '#fff', fontSize: 14, fontWeight: '800'},
-  checkLabel: {flex: 1, color: '#fff', fontSize: 13, lineHeight: 18},
-  checkLabelOn: {textDecorationLine: 'line-through', color: 'rgba(255,255,255,0.62)'},
   forgetIcon: {color: '#fff', fontSize: 18, fontWeight: '700', marginTop: -1},
   chat: {flex: 1},
   chatContent: {padding: 12, paddingBottom: 8},
   aiGeneratedBadge: {
-    marginLeft: 8,
-    height: 22,
-    paddingHorizontal: 8,
-    borderRadius: 11,
+    marginLeft: 6,
+    height: 30,
+    paddingHorizontal: 7,
+    borderRadius: 10,
     backgroundColor: 'rgba(0,0,0,0.35)',
     justifyContent: 'center',
   },
-  aiGeneratedBadgeText: {color: '#E3A1FF', fontSize: 11, fontWeight: '700'},
+  aiGeneratedBadgeText: {color: '#E3A1FF', fontSize: 9, lineHeight: 11, fontWeight: '700', textAlign: 'center'},
   bubbleWrap: {maxWidth: '82%', marginBottom: 10},
   bubbleWrapAi: {alignSelf: 'flex-start'},
   bubbleWrapUser: {alignSelf: 'flex-end'},

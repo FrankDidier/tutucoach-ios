@@ -83,6 +83,7 @@ MatchResult HandPoseAnalyzer::analyzeHandMatch(const std::vector<Point>& tmpl,
     OptFloat palmDev = palmAngleDeviation(joints, tmpl, current);
     OptFloat fingerDev = fingerAngleDeviation(joints, tmpl, current);
     if (palmDev.valid && std::fabs(palmDev.value) > palmTh) return MatchResult::of(false);
+    if (ignore_hooked_ && fingerDev.valid && fingerDev.value > 0.0f) continue;
     if (fingerDev.valid && std::fabs(fingerDev.value) > angle_threshold_) return MatchResult::of(false);
   }
   return MatchResult::of(true);
@@ -114,6 +115,7 @@ void HandPoseAnalyzer::classifyHand(const std::string& handLabel,
   for (const auto& joints : FINGER_JOINTS) {
     OptFloat dev = fingerAngleDeviation(joints, tmpl, current);
     if (!dev.valid) continue;
+    if (ignore_hooked_ && dev.value > 0.0f) continue;
     if (std::fabs(dev.value) > angle_threshold_ &&
         std::fabs(dev.value) > std::fabs(strongestFingerDev)) {
       strongestFingerDev = dev.value;

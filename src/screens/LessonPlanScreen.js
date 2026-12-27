@@ -13,6 +13,7 @@ import {
   ScrollView,
   TouchableOpacity,
   TextInput,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   StatusBar,
@@ -201,6 +202,8 @@ export default function LessonPlanScreen({navigation}) {
   const [composer, setComposer] = useState('');
   const [focus, setFocus] = useState('');
   const [category, setCategory] = useState('general');
+  const [wish, setWish] = useState('');
+  const [recWish, setRecWish] = useState('');
   const [loading, setLoading] = useState(false);
   const [plan, setPlan] = useState('');
   const [styleKey, setStyleKey] = useState('fresh');
@@ -256,7 +259,16 @@ export default function LessonPlanScreen({navigation}) {
   const theme =
     PLAN_STYLES.find(s => s.key === styleKey) || PLAN_STYLES[0];
 
+  // 结果在表单下面，出来了就滚到它的开头。
+  const resultY = useRef(0);
+  const showResult = () =>
+    scrollRef.current?.scrollTo?.({y: Math.max(0, resultY.current - 12), animated: true});
+  const onResultLayout = e => {
+    resultY.current = e.nativeEvent.layout.y;
+  };
+
   const onGenerate = async () => {
+    Keyboard.dismiss();
     const p = piece.trim();
     if (!p) {
       Alert.alert('提示', '请先填写曲目名称');
@@ -265,10 +277,10 @@ export default function LessonPlanScreen({navigation}) {
     setLoading(true);
     setPlan('');
     try {
-      const r = await generateLessonPlan(p, composer.trim(), focus.trim(), category, instrument);
+      const r = await generateLessonPlan(p, composer.trim(), focus.trim(), category, instrument, wish.trim());
       if (r && r.ok && r.text) {
         setPlan(r.text);
-        setTimeout(() => scrollRef.current?.scrollToEnd?.({animated: true}), 300);
+        setTimeout(showResult, 300);
       } else {
         Alert.alert('生成失败', '请稍后重试（生成较慢，请保持网络畅通）。');
       }
@@ -280,6 +292,7 @@ export default function LessonPlanScreen({navigation}) {
   };
 
   const onRecommend = async () => {
+    Keyboard.dismiss();
     if (!(recLevel || '').trim()) {
       Alert.alert(
         '请先填写程度',
@@ -299,6 +312,7 @@ export default function LessonPlanScreen({navigation}) {
         recCategory,
         recAvoid,
         instrument,
+        recWish.trim(),
       );
       if (r && r.ok) {
         const normalized = normalizeRecommendResult(r);
@@ -310,7 +324,7 @@ export default function LessonPlanScreen({navigation}) {
         if (names.length) {
           setRecAvoid(prev => [...names, ...prev].slice(0, 40));
         }
-        setTimeout(() => scrollRef.current?.scrollToEnd?.({animated: true}), 300);
+        setTimeout(showResult, 300);
       } else {
         Alert.alert('推荐失败', '请稍后重试（生成较慢，请保持网络畅通）。');
       }
@@ -355,6 +369,7 @@ export default function LessonPlanScreen({navigation}) {
         (section.body || []).join('\n').trim(),
         category,
         instrument,
+        wish.trim(),
       );
       if (r && r.ok && r.text) {
         setDetailText(r.text);
@@ -399,6 +414,7 @@ export default function LessonPlanScreen({navigation}) {
     setPickerLoading(true);
     try {
       const r = await fetchReminders(stu.id, getDeviceId());
+      if (!r || !r.ok) Alert.alert('提示', '网络不好，没读出来，请再选一次这个学生。');
       setPickerPieces((r && r.pieces) || []);
     } catch (e) {
       setPickerPieces([]);
@@ -520,6 +536,16 @@ export default function LessonPlanScreen({navigation}) {
               placeholderTextColor={dark ? '#A1A1B4' : '#A6A6A6'}
               multiline
             />
+            <Text style={[styles.fieldLabel, styles.fieldGap, styles.fieldLabelIndent]}>你的要求（可不填）</Text>
+            <TextInput
+              style={[styles.multiline, styles.wish]}
+              value={wish}
+              onChangeText={setWish}
+              maxLength={300}
+              placeholder={'用自己的话说，如：\n这个学生手小，多给八度的替代练法'}
+              placeholderTextColor={dark ? '#A1A1B4' : '#A6A6A6'}
+              multiline
+            />
             {loading ? (
               <Text style={styles.loadingHint}>
                 AI 正在备课，约需 1 分钟，请保持网络畅通、不要离开本页…
@@ -528,7 +554,7 @@ export default function LessonPlanScreen({navigation}) {
           </View>
 
           {parsed ? (
-            <View style={[styles.card, theme.result]}>
+            <View style={[styles.card, theme.result]} onLayout={onResultLayout}>
               <View style={styles.resultHead}>
                 <Text style={styles.resultTitle}>解读 + 教案</Text>
                 <TouchableOpacity onPress={onCopy} activeOpacity={0.7}>
@@ -661,6 +687,16 @@ export default function LessonPlanScreen({navigation}) {
               placeholder="如：半年 / 2 年 / 5 年"
               placeholderTextColor={colors.textSecondary}
             />
+            <Text style={[styles.fieldLabel, {marginTop: 12}]}>你的要求（可不填）</Text>
+            <TextInput
+              style={[styles.multiline, styles.wish]}
+              value={recWish}
+              onChangeText={setRecWish}
+              maxLength={300}
+              placeholder={'用自己的话说，如：\n听起来气势磅礴、和声雄厚，但实际难度不大'}
+              placeholderTextColor={dark ? '#A1A1B4' : '#A6A6A6'}
+              multiline
+            />
             <Text style={[styles.fieldHint, {marginTop: 8}]}>
               {recCategory === 'hezou'
                 ? '重奏场景按「双钢琴 / 四手联弹 / 与其他乐器重奏」三类各推荐几项。点某项可直接带入教案生成。'
@@ -678,7 +714,7 @@ export default function LessonPlanScreen({navigation}) {
           </View>
 
           {recResult ? (
-            <View style={styles.card}>
+            <View style={styles.card} onLayout={onResultLayout}>
               {recResult.raw ? (
                 <Text style={[styles.body]} selectable>
                   {recResult.raw}
@@ -876,7 +912,7 @@ const makeStyles = (colors, dark) =>
       paddingBottom: px(18),
       marginBottom: px(14),
     },
-    fieldHint: {fontSize: 11.5, color: colors.primaryDark, marginTop: 4, lineHeight: 17},
+    fieldHint: {fontSize: 11.5, color: dark ? '#A98BFF' : colors.primaryDark, marginTop: 4, lineHeight: 17},
     // 蓝湖：顶部 345×44 胶囊 tab，选中块 165×36
     // 蓝湖：345×44 r22，tab 165×36（左右 5 / 上下 4 / 间距 5）
     modeRow: {
@@ -1002,6 +1038,7 @@ const makeStyles = (colors, dark) =>
       color: colors.textPrimary,
       textAlignVertical: 'top',
     },
+    wish: {height: px(76), lineHeight: px(20)},
     genBtn: {
       marginTop: 16,
       height: 48,
