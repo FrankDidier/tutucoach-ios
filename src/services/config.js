@@ -5,7 +5,7 @@ export const BASE_URL = 'https://tutujiaolian.com';
 
 // 听音辨谱。true 时才上传耳印。已安装的旧包不上传，不受影响。
 // 谱照片没有音高，不能逐音对谱；只能和已经听会的段落比。
-export const EAR_LISTEN = true;
+export const EAR_LISTEN = false;
 
 // 微信开放平台（与 Android 端一致；密钥仅在服务端）。
 export const WECHAT_APP_ID = 'wx4df6edf68f7bf8ba';
