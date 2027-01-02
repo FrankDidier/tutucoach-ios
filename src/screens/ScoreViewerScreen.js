@@ -33,11 +33,13 @@ import {pickFromGallery, captureFromCamera} from '../services/imagePicker';
 import {peekCompanionTarot} from '../services/companionTarot';
 import SectionMarks from '../components/SectionMarks';
 import WrongNoteCircles from '../components/WrongNoteCircles';
+import TempoBoxes from '../components/TempoBoxes';
 import {SectionNoteList, SectionNoteSheet} from '../components/SectionNotes';
 import {cnNum, readingSections} from '../utils/sections';
 import {Images} from '../assets/images';
 import UploadMethodSheet from '../components/UploadMethodSheet';
 import {
+  loadTempoSpots,
   loadWrongMarks,
   clearWrongMarks,
 } from '../services/wrongNoteMarks';
@@ -111,6 +113,8 @@ export default function ScoreViewerScreen({navigation, route}) {
   const [openSec, setOpenSec] = useState(null);
   const [focusN, setFocusN] = useState(0);
   const [wrongMarks, setWrongMarks] = useState([]);
+  const [tempoSpots, setTempoSpots] = useState([]);
+  const [notesStatus, setNotesStatus] = useState('');
   const scrollRef = useRef(null);
   const pageTops = useRef({});
   const focusTimer = useRef(null);
@@ -307,7 +311,9 @@ export default function ScoreViewerScreen({navigation, route}) {
       const r = await fetchScore(sid, pieceName, '', 'student');
       setManifest(r?.manifest || null);
       setNaturalSizes({});
+      setNotesStatus(r?.notes_status || '');
       setWrongMarks(await loadWrongMarks(sid, pieceName));
+      setTempoSpots(await loadTempoSpots(sid, pieceName));
     } catch (e) {
       setManifest(null);
     } finally {
@@ -322,7 +328,7 @@ export default function ScoreViewerScreen({navigation, route}) {
 
   // 上传后术语在后台认。谱先显示，认完再把蓝条补上，慢网不用一直停在「翻译中」。
   useEffect(() => {
-    if (!manifest?.terms_pending) return undefined;
+    if (!manifest?.terms_pending && notesStatus !== 'reading') return undefined;
     let stopped = false;
     let tries = 0;
     const timer = setInterval(async () => {
@@ -334,8 +340,9 @@ export default function ScoreViewerScreen({navigation, route}) {
       try {
         const r = await fetchScore(sid, pieceName, '', 'student');
         if (stopped || !r?.manifest) return;
-        if (!r.manifest.terms_pending) {
-          setManifest(r.manifest);
+        if (r.notes_status) setNotesStatus(r.notes_status);
+        if (!r.manifest.terms_pending) setManifest(r.manifest);
+        if (!r.manifest.terms_pending && r.notes_status !== 'reading') {
           clearInterval(timer);
         }
       } catch (_) {}
@@ -344,12 +351,13 @@ export default function ScoreViewerScreen({navigation, route}) {
       stopped = true;
       clearInterval(timer);
     };
-  }, [manifest?.terms_pending, sid, pieceName]);
+  }, [manifest?.terms_pending, notesStatus, sid, pieceName]);
 
   useEffect(() => {
     const unsub = navigation.addListener('focus', () => {
       setTarot(peekCompanionTarot());
       loadWrongMarks(sid, pieceName).then(setWrongMarks);
+      loadTempoSpots(sid, pieceName).then(setTempoSpots);
     });
     return unsub;
   }, [navigation, sid, pieceName]);
@@ -357,12 +365,20 @@ export default function ScoreViewerScreen({navigation, route}) {
   // 开着谱边看边练：陪练刚听出的错音要马上在谱上变红。
   useEffect(() => {
     let last = '';
+    let lastTempo = '';
     const timer = setInterval(() => {
       loadWrongMarks(sid, pieceName).then(list => {
         const key = JSON.stringify(list);
         if (key !== last) {
           last = key;
           setWrongMarks(list);
+        }
+      });
+      loadTempoSpots(sid, pieceName).then(list => {
+        const key = JSON.stringify(list);
+        if (key !== lastTempo) {
+          lastTempo = key;
+          setTempoSpots(list);
         }
       });
     }, 2000);
@@ -663,11 +679,19 @@ export default function ScoreViewerScreen({navigation, route}) {
           onPress={async () => {
             await clearWrongMarks(sid, pieceName);
             setWrongMarks([]);
-            Alert.alert('已清除', '谱上标红的错音已清除');
+            setTempoSpots([]);
+            Alert.alert('已清除', '谱上的红色错音和橙色节奏框已清除');
           }}
           activeOpacity={0.85}>
-          <Text style={ui.clearWrongText}>清除标红的错音</Text>
+          <Text style={ui.clearWrongText}>清除错音和节奏标记</Text>
         </TouchableOpacity>
+        {(manifest?.pages || []).length && (notesStatus === 'reading' || notesStatus === 'failed') ? (
+          <Text style={ui.keyHint}>
+            {notesStatus === 'reading'
+              ? '正在认谱上的音，认完以后「认真听」才能标错音。一般几分钟，可以先练。'
+              : '这份谱的音没认出来，「认真听」标不了错音。请换一张更清楚、拍正的照片。'}
+          </Text>
+        ) : null}
         {(manifest?.pages || []).length && !manifest?.staff_score ? (
           <View style={ui.keyCard}>
             <Text style={ui.keyTitle}>简谱调号</Text>
@@ -930,6 +954,7 @@ export default function ScoreViewerScreen({navigation, route}) {
                   pageH={pageH}
                   marks={wrongMarks}
                 />
+                <TempoBoxes page={page.index} pageW={pageW} pageH={pageH} spots={tempoSpots} />
                 {pageTerms.map(ov => {
                   const label = String(
                     ov.short || ov.translation || ov.term || '',
@@ -1101,6 +1126,12 @@ export default function ScoreViewerScreen({navigation, route}) {
                           pageW={zw * scale}
                           pageH={baseH * scale}
                           marks={wrongMarks}
+                        />
+                        <TempoBoxes
+                          page={zoomPage.index}
+                          pageW={zw * scale}
+                          pageH={baseH * scale}
+                          spots={tempoSpots}
                         />
                       </View>
                       {pageTerms.map(ov => {

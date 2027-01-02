@@ -33,7 +33,8 @@ import InstrumentCard from '../components/InstrumentCard';
 const {width: SCREEN_W} = Dimensions.get('window');
 const px = n => Math.round((n * SCREEN_W) / 375);
 
-const TeacherProfileScreen = ({navigation}) => {
+const TeacherProfileScreen = ({navigation, route}) => {
+  const org = !!route?.params?.org;
   const {colors, mode} = useTheme();
   const dark = mode === 'dark';
   const styles = useMemo(() => makeStyles(colors, dark), [colors, dark]);
@@ -49,7 +50,7 @@ const TeacherProfileScreen = ({navigation}) => {
   useEffect(() => {
     let alive = true;
     (async () => {
-      const ok = await ensureTeacherUnlocked();
+      const ok = await ensureTeacherUnlocked({org, entry: true});
       if (!alive) return;
       if (!ok) {
         navigation?.goBack?.();
@@ -69,7 +70,7 @@ const TeacherProfileScreen = ({navigation}) => {
     return () => {
       alive = false;
     };
-  }, [navigation]);
+  }, [navigation, org]);
 
   const onChangeAvatar = async () => {
     // 存 data URI：App 更新后沙盒目录会换名字，存 file:// 路径的话头像就丢了

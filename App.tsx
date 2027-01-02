@@ -8,6 +8,7 @@ import WelcomeScreen from './src/screens/WelcomeScreen';
 import PracticeScreen from './src/screens/PracticeScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import TeacherProfileScreen from './src/screens/TeacherProfileScreen';
+import OrgScreen from './src/screens/OrgScreen';
 import TeacherScreen from './src/screens/TeacherScreen';
 import SettingsScreen from './src/screens/SettingsScreen';
 import SubscriptionScreen from './src/screens/SubscriptionScreen';
@@ -48,6 +49,7 @@ import AiConsentHost from './src/components/AiConsentHost';
 import PrivacyHost from './src/components/PrivacyHost';
 import TeacherPassModal from './src/components/TeacherPassModal';
 import withAiConsent from './src/components/withAiConsent';
+import withTeacherGate from './src/components/withTeacherGate';
 
 const CompanionGated = withAiConsent(CompanionScreen);
 const DetectionGated = withAiConsent(DetectionScreen);
@@ -55,6 +57,17 @@ const AISettingsGated = withAiConsent(AISettingsScreen);
 const LessonPlanGated = withAiConsent(LessonPlanScreen);
 const LessonCaptureGated = withAiConsent(LessonCaptureScreen);
 const ScoreEditorGated = withAiConsent(ScoreEditorScreen);
+const ClassManageGated = withTeacherGate(ClassManageScreen);
+const AIListGated = withTeacherGate(AIListScreen);
+const AISettingsTeacher = withTeacherGate(AISettingsGated);
+const StudentReminderGated = withTeacherGate(StudentReminderScreen);
+const LessonPlanTeacher = withTeacherGate(LessonPlanGated);
+const StudentEntryGated = withTeacherGate(StudentEntryScreen);
+const MyGuangbiGated = withTeacherGate(MyGuangbiScreen);
+const WithdrawGated = withTeacherGate(WithdrawScreen);
+const WithdrawHistoryGated = withTeacherGate(WithdrawHistoryScreen);
+const IncomeDetailGated = withTeacherGate(IncomeDetailScreen);
+const TeacherGated = withTeacherGate(TeacherScreen);
 
 const navigationRef = createNavigationContainerRef<any>();
 import {
@@ -254,6 +267,7 @@ function AppInner(): React.JSX.Element {
           'MyGuangbi',
           'WithdrawHistory',
           'IncomeDetail',
+          'Org',
         ].includes(boot)
       ) {
         setInitialRoute(boot);
@@ -290,8 +304,9 @@ function AppInner(): React.JSX.Element {
             initialRoute === 'MainTabs' ? bootParams : undefined
           }
         />
-        <Stack.Screen name="Teacher" component={TeacherScreen} />
+        <Stack.Screen name="Teacher" component={TeacherGated} />
         <Stack.Screen name="TeacherProfile" component={TeacherProfileScreen} />
+        <Stack.Screen name="Org" component={OrgScreen} />
         <Stack.Screen name="Settings" component={SettingsScreen} />
         <Stack.Screen name="Subscription" component={SubscriptionScreen} />
         <Stack.Screen
@@ -311,12 +326,12 @@ function AppInner(): React.JSX.Element {
             contentStyle: {backgroundColor: '#222'},
           }}
         />
-        <Stack.Screen name="ClassManage" component={ClassManageScreen} />
+        <Stack.Screen name="ClassManage" component={ClassManageGated} />
         <Stack.Screen name="AISelect" component={AISelectScreen} />
-        <Stack.Screen name="AIList" component={AIListScreen} />
-        <Stack.Screen name="AISettings" component={AISettingsGated} />
-        <Stack.Screen name="StudentReminder" component={StudentReminderScreen} />
-        <Stack.Screen name="LessonPlan" component={LessonPlanGated} />
+        <Stack.Screen name="AIList" component={AIListGated} />
+        <Stack.Screen name="AISettings" component={AISettingsTeacher} />
+        <Stack.Screen name="StudentReminder" component={StudentReminderGated} />
+        <Stack.Screen name="LessonPlan" component={LessonPlanTeacher} />
         <Stack.Screen name="LessonCapture" component={LessonCaptureGated} />
         <Stack.Screen name="LessonHistory" component={LessonHistoryScreen} />
         <Stack.Screen
@@ -327,13 +342,13 @@ function AppInner(): React.JSX.Element {
         <Stack.Screen name="Recharge" component={RechargeScreen} />
         <Stack.Screen name="RechargeSuccess" component={RechargeSuccessScreen} />
         <Stack.Screen name="LedgerHistory" component={LedgerHistoryScreen} />
-        <Stack.Screen name="Withdraw" component={WithdrawScreen} />
-        <Stack.Screen name="MyGuangbi" component={MyGuangbiScreen} />
-        <Stack.Screen name="WithdrawHistory" component={WithdrawHistoryScreen} />
-        <Stack.Screen name="IncomeDetail" component={IncomeDetailScreen} />
+        <Stack.Screen name="Withdraw" component={WithdrawGated} />
+        <Stack.Screen name="MyGuangbi" component={MyGuangbiGated} />
+        <Stack.Screen name="WithdrawHistory" component={WithdrawHistoryGated} />
+        <Stack.Screen name="IncomeDetail" component={IncomeDetailGated} />
         <Stack.Screen name="Legal" component={LegalScreen} />
         <Stack.Screen name="CheckinStats" component={CheckinStatsScreen} />
-        <Stack.Screen name="StudentEntry" component={StudentEntryScreen} />
+        <Stack.Screen name="StudentEntry" component={StudentEntryGated} />
         <Stack.Screen
           name="ScoreEditor"
           component={ScoreEditorGated}

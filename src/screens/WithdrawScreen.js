@@ -31,6 +31,7 @@ export default function WithdrawScreen({navigation}) {
   const [yuan, setYuan] = useState(0);
   const [amt, setAmt] = useState('');
   const [busy, setBusy] = useState(false);
+  const [orgRule, setOrgRule] = useState('');
 
   const load = useCallback(async () => {
     try {
@@ -38,6 +39,7 @@ export default function WithdrawScreen({navigation}) {
       if (r && r.ok) {
         setBalance(Number(r.balance) || 0);
         setYuan(Number(r.yuan) || 0);
+        setOrgRule(r.org && r.org.text ? r.org.text : '');
       }
     } catch (e) {}
   }, []);
@@ -122,7 +124,9 @@ export default function WithdrawScreen({navigation}) {
         <View style={[styles.card, styles.ruleCard]}>
           <Text style={styles.ruleTitle}>兑换规则</Text>
           <Text style={styles.rule}>
-            兑现规则:100 光币=7元人民币。当前约合¥{yuan}。100光币起兑，我们会线下打款。
+            {orgRule
+              ? `${orgRule}。100光币起兑，我们会线下打款。`
+              : `兑现规则:100 光币=7元人民币。当前约合¥${yuan}。100光币起兑，我们会线下打款。`}
           </Text>
         </View>
       </ScrollView>

@@ -26,7 +26,7 @@ function loadClick() {
       clickSound = null;
     } else {
       try {
-        clickSound.setVolume(1.0); // 最大音量，配合更响的专业咔哒音
+        clickSound.setVolume(quiet ? 0.35 : 1.0); // 平时最大音量，配合更响的专业咔哒音
       } catch (e) {}
     }
   });
@@ -35,6 +35,23 @@ function loadClick() {
 export const MIN_BPM = 1;
 export const MAX_BPM = 300;
 export const DEFAULT_BPM = 90;
+
+// 当前设的拍子，陪练听节奏时用。touched：他自己调过速度；没碰过的默认 90 不能拿来要求他。
+const beat = {bpm: 0, running: false, touched: false};
+let quiet = false;
+export const currentBeat = () => ({...beat});
+export function noteBeat(next) {
+  Object.assign(beat, next || {});
+}
+/** 认真听的时候咔哒声放轻：太响会盖住他弹错的音。 */
+export function setMetronomeQuiet(on) {
+  quiet = !!on;
+  if (clickSound) {
+    try {
+      clickSound.setVolume(quiet ? 0.35 : 1.0);
+    } catch (e) {}
+  }
+}
 
 export class Metronome {
   constructor(onBeat) {

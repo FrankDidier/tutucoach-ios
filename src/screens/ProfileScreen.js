@@ -435,6 +435,7 @@ const ProfileScreen = ({navigation}) => {
             label="教师端"
             onPress={() => navigation.navigate('TeacherProfile')}
           />
+          <MenuRow icon={Images.tClass} label="单位端" onPress={() => navigation.navigate('Org')} />
           <MenuRow
             icon={Images.pfHelp}
             label="使用帮助"

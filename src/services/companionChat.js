@@ -322,7 +322,8 @@ export async function startLesson(teacherId, studentIdOrList, studentName = '') 
       body.student_name = studentName || '';
     }
     const resp = await postJson('/api/lesson/start', body);
-    return resp && resp.ok ? resp : null;
+    if (resp && resp.ok) return resp;
+    return resp && resp.message ? {ok: false, message: resp.message} : null;
   } catch (e) {
     return null;
   }

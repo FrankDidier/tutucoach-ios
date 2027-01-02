@@ -93,6 +93,7 @@ import {fetchWallet} from '../services/guangbi';
 import {currentInstrument, instrumentWords, loadInstrument} from '../services/instrument';
 import ChecklistPanel from '../components/ChecklistPanel';
 import MetronomeCard from '../components/MetronomeCard';
+import {currentBeat} from '../services/metronome';
 import {createActiveTimer} from '../utils/activeTimer';
 import {onPracticeEnd} from '../services/companion';
 import {useTheme} from '../theme/ThemeContext';
@@ -163,6 +164,8 @@ export default function CompanionScreen({navigation}) {
   const showChecksRef = useRef(false);
   const checkDocRef = useRef(null);
   const [taking, setTaking] = useState(false);
+  const [beatFocus, setBeatFocus] = useState(false);
+  const [beatSay, setBeatSay] = useState('');
   const choicesIn = useRef(new Animated.Value(0)).current;
   const talkRef = useRef(null);
   const hintTimer = useRef(null);
@@ -241,7 +244,7 @@ export default function CompanionScreen({navigation}) {
         (!expired && !!(coach && coach.unlocked)) ||
         (!expired && !!(w && (w.unlocked || []).includes(id)));
       if (!unlocked && aliveRef.current) {
-        Alert.alert('角色已到期', '解锁已过一天，请再用光钻或光币解锁一整天。', [
+        Alert.alert('角色已到期', '解锁时间用完了，请再用光钻或光币解锁。', [
           {text: '去解锁', onPress: () => navigation.navigate('AISelect')},
         ]);
       }
@@ -427,6 +430,11 @@ export default function CompanionScreen({navigation}) {
           if (!aliveRef.current) return;
           setPicked('');
           setChoices(list && list.length ? list : null);
+        },
+        onBeat: b => {
+          if (!aliveRef.current) return;
+          const word = {ok: '跟上了', fast: '快了', slow: '慢了'}[b.state];
+          setBeatSay(word ? `设 ${b.want} · 你 ${b.bpm || '—'} · ${word}` : `设 ${b.want} · 正在听`);
         },
         onShowMarks: (page, y) => {
           if (!aliveRef.current) return;
@@ -978,6 +986,15 @@ export default function CompanionScreen({navigation}) {
     }
   };
 
+  const toggleBeat = () => {
+    const round = roundRef.current;
+    if (!round || !round.setBeatFocus) return;
+    const on = !beatFocus;
+    round.setBeatFocus(on);
+    setBeatFocus(on);
+    setBeatSay(on ? `设 ${currentBeat().bpm || 90} · 弹起来我就听` : '');
+  };
+
   const toggleVoiceMode = () => {
     const next = !voiceMode;
     setVoiceMode(next);
@@ -1487,6 +1504,16 @@ export default function CompanionScreen({navigation}) {
               })()}
             </Text>
           </TouchableOpacity>
+          <TouchableOpacity
+            activeOpacity={0.8}
+            onPress={toggleBeat}
+            accessibilityRole="button"
+            accessibilityLabel={beatFocus ? '停止专注听拍子' : '专注听拍子'}
+            style={[styles.takeBtn, styles.beatBtn, beatFocus && styles.beatBtnOn]}>
+            <Text style={styles.takeText}>
+              {beatFocus ? `听拍子中\n${beatSay}` : '专注听拍子'}
+            </Text>
+          </TouchableOpacity>
         </View> : null}
 
         {/* 角色在等一个有固定答案的回答：点一下就当他说了这句 */}
@@ -1699,10 +1726,15 @@ const makeStyles = colors =>
   },
   metro: {marginBottom: 8, marginHorizontal: 14},
   takeBar: {
+    flexDirection: 'row',
+    gap: 8,
     paddingHorizontal: 15,
     paddingBottom: 6,
   },
+  beatBtn: {flex: 0, paddingHorizontal: 12},
+  beatBtnOn: {backgroundColor: 'rgba(240,138,0,0.92)', borderColor: 'rgba(255,200,120,0.85)'},
   takeBtn: {
+    flex: 1,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',

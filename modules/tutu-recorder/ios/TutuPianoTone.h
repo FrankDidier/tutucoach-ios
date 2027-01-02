@@ -21,6 +21,15 @@
 #define TUTU_CHROMA_MIN 4
 #define TUTU_CHROMA_KEEP 32
 
+// 听音辨谱（细）：约八分之一秒一行，每个半音一格响度（A1~C8，1.5dB 一档，0~61）。
+// 半秒一格的音名分不清是哪个音弹错，单个错音、快一点的音全靠它。和安卓 PianoTone 一样。
+#define TUTU_FINE_LO 33
+#define TUTU_FINE_BANDS 76
+#define TUTU_FINE_BLOCK 4
+#define TUTU_FINE_KEEP 96
+#define TUTU_FINE_N 4096
+#define TUTU_FINE_SPLIT 60
+
 typedef struct {
   float rms;      // 最近一秒的响度，0~1（原始振幅 / 0.20，和以前的刻度一样）
   float piano;    // 响着的那些帧里泛音锁得多紧，0~1。琴声多在 0.4 以上，说话接近 0
@@ -76,6 +85,16 @@ typedef struct {
   int pitchCount[128];
   int pitch[TUTU_CHROMA_KEEP][4];
   int pitchN[TUTU_CHROMA_KEEP];
+  float longWin[TUTU_FINE_N];
+  int longAt;
+  float longHann[TUTU_FINE_N];
+  float longRe[TUTU_FINE_N];
+  float longIm[TUTU_FINE_N];
+  float fineAcc[TUTU_FINE_BANDS];
+  int fineFrames;
+  unsigned char fine[TUTU_FINE_KEEP][TUTU_FINE_BANDS];
+  int fineHead;
+  int fineCount;
 } TutuPianoTone;
 
 
@@ -95,6 +114,8 @@ int tutu_tone_heard(const TutuPianoTone *t, TutuToneLevel *out);
 int tutu_tone_drain_chroma(TutuPianoTone *t, int out[][12], int max);
 // 和上一批 chroma 格子对齐的 MIDI。先取 pitches 再取 chroma（chroma 会清掉计数）。
 int tutu_tone_drain_pitches(TutuPianoTone *t, int out[][4], int *counts, int max);
+// 取走上次之后攒下的细格子（最早的在前），每行 TUTU_FINE_BANDS 个 0~61。返回行数。
+int tutu_tone_drain_fine(TutuPianoTone *t, unsigned char out[][TUTU_FINE_BANDS], int max);
 // 从频谱峰留基频。mono 非 0 时只留一个音。返回写入 out 的个数。
 int tutu_tone_fundamentals(const float *freq, const float *amp, int count, int mono, int *out, int max);
 

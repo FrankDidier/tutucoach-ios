@@ -12,7 +12,7 @@ import {
   Dimensions,
 } from 'react-native';
 import LinearGradient from 'react-native-linear-gradient';
-import {Metronome} from '../services/metronome';
+import {Metronome, noteBeat} from '../services/metronome';
 import {Images} from '../assets/images';
 import {useTheme} from '../theme/ThemeContext';
 
@@ -42,11 +42,13 @@ export default function MetronomeCard({style, variant = 'companion', tucked = fa
         useNativeDriver: true,
       }).start();
     });
+    if (!detect) noteBeat({bpm: engineRef.current.bpm, running: false, touched: false});
     return () => {
+      if (!detect) noteBeat({bpm: 0, running: false, touched: false});
       if (holdTimer.current) clearInterval(holdTimer.current);
       if (engineRef.current) engineRef.current.release();
     };
-  }, [dot]);
+  }, [dot, detect]);
 
   const toggle = () => {
     const eng = engineRef.current;
@@ -59,12 +61,14 @@ export default function MetronomeCard({style, variant = 'companion', tucked = fa
       eng.start();
       setRunning(true);
     }
+    if (!detect) noteBeat({running: eng.isRunning()});
   };
 
   const applyBpm = v => {
     const eng = engineRef.current;
     if (!eng) return;
     setBpm(eng.setBpm(v));
+    if (!detect) noteBeat({bpm: eng.bpm, touched: true});
   };
   const step = delta => {
     const eng = engineRef.current;

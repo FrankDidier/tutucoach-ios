@@ -29,10 +29,12 @@ export function syncPracticeGuangbi(userId, practicePoints) {
   });
 }
 
-export function unlockCoach(coachId, userId) {
+/** hours：24 = 一整天，1 = 一小时（老师定了一小时的价才有）。 */
+export function unlockCoach(coachId, userId, hours = 24) {
   return postJson('/api/guangbi/unlock', {
     user_id: userId || getDeviceId(),
     coach_id: coachId,
+    hours,
   });
 }
 

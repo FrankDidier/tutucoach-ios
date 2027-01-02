@@ -7,7 +7,8 @@ import {isSpeaking} from './voice';
 import {currentInstrument, instrumentWords} from './instrument';
 import {cnNum, readingSections} from '../utils/sections';
 import {EAR_LISTEN} from './config';
-import {addWrongMark, addWrongMarks, clearWrongMarks, marksSettled} from './wrongNoteMarks';
+import {addWrongMark, addWrongMarks, clearWrongMarks, marksSettled, saveTempoSpots} from './wrongNoteMarks';
+import {currentBeat, setMetronomeQuiet} from './metronome';
 import {singAfter} from './singDemo';
 
 const Ear = NativeModules.TutuRecorder || null;
@@ -114,6 +115,9 @@ export function fitStory(text) {
   return m ? m[0] : '';
 }
 
+// 断网时最多替他存这么多行（大约一分半钟）
+const FINE_KEEP = 700;
+
 export function createCompanionSession(host) {
   let timer = null;
   let stopped = false;
@@ -121,6 +125,18 @@ export function createCompanionSession(host) {
   // 听音辨谱：弹琴时攒下的音名格子，跟下一次 tick 一起送上去认弹到哪一段。
   let chroma = [];
   let pitches = [];
+  // 听音辨谱（细）：每行是八分之一秒里每个半音的响度。fineSeq 是这一行从开麦起的序号，
+  // 没送到的下次再送，服务器按序号接上，不丢也不重。
+  let fine = [];
+  let fineSeq = 0;
+  let taking = false;
+  // 专注听拍子：开着时一段时间里速度总不对就提醒（和手型检测一样，不是一错就说）。
+  let beatFocus = false;
+  const beatNow = () => {
+    const b = currentBeat();
+    return beatFocus || b.running || b.touched ? Number(b.bpm) || 0 : 0;
+  };
+  let dropFine = false;
   // 最近一次听到乐器时的泛音锁紧度，跟 tick 一起上报做置信度门。
   let lastEarTone = 0;
   // 角色刚说过话：原生那边攒的格子里有它自己的声音，下一次取到的扔掉。
@@ -432,6 +448,7 @@ export function createCompanionSession(host) {
       chroma = [];
       pitches = [];
       dropChroma = true;
+      dropFine = true;
       return;
     }
     try {
@@ -442,6 +459,14 @@ export function createCompanionSession(host) {
       const toneConf = Number(lv && lv.piano) || 0;
       const cells = EAR_LISTEN && Array.isArray(lv && lv.chroma) ? lv.chroma : [];
       const heardPitches = EAR_LISTEN && Array.isArray(lv && lv.pitches) ? lv.pitches : [];
+      const fineRows = EAR_LISTEN && Array.isArray(lv && lv.fine) ? lv.fine : [];
+      // 认真听这一遍时，声音全交给服务器听：手机上「像不像琴声」的粗判断对唱歌常常判错。
+      if (fineRows.length && !dropFine && (taking || piano || fine.length)) {
+        fine = fine.concat(fineRows);
+      }
+      fineSeq += fineRows.length;
+      if (fine.length > FINE_KEEP) fine = fine.slice(-FINE_KEEP);
+      dropFine = false;
       if (
         EAR_LISTEN &&
         !dropChroma &&
@@ -507,18 +532,25 @@ export function createCompanionSession(host) {
       if (carryAudio) await sample(event === 'take_end');
       const cellsOut = EAR_LISTEN && carryAudio ? chroma : [];
       const pitchesOut = EAR_LISTEN && carryAudio ? pitches : [];
+      const fineOut = EAR_LISTEN && carryAudio ? fine : [];
+      const fineFrom = fineSeq - fineOut.length;
       if (carryAudio) {
         chroma = [];
         pitches = [];
+        fine = [];
       }
+      const bpm = EAR_LISTEN && carryAudio ? beatNow() : 0;
       const plan = await planCompanionTick({
         student_id: host.studentId(),
         piece: piece || host.pieceName(),
         event,
         instrument: currentInstrument(),
+        ...(bpm ? {bpm} : {}),
+        ...(bpm && beatFocus ? {focus: 'beat'} : {}),
         levels,
         ...(cellsOut.length ? {chroma: cellsOut} : {}),
         ...(pitchesOut.length ? {pitches: pitchesOut} : {}),
+        ...(fineOut.length ? {fine: fineOut, fine_from: fineFrom} : {}),
         ...(event === 'tick' && lastEarTone > 0 ? {ear_tone: lastEarTone} : {}),
         ...(scriptedScoreNotes && scriptedScoreNotes.length
           ? {score_notes: scriptedScoreNotes}
@@ -538,6 +570,7 @@ export function createCompanionSession(host) {
         roll: Math.random(),
       });
       if (stopped) return;
+      if (!plan && fineOut.length && taking) fine = fineOut.concat(fine).slice(-FINE_KEEP);
       const sid = host.studentId ? host.studentId() : '';
       if (plan && plan.clear_marks) {
         // 认真听开始：上一遍的红点清掉，这一遍标出来的才是这一遍的错。
@@ -549,6 +582,8 @@ export function createCompanionSession(host) {
           addWrongMarks(sid, piece, plan.ear_marks);
         } catch (e) {}
       }
+      if (plan && plan.tempo) saveTempoSpots(sid, piece, plan.tempo.spots);
+      if (plan && plan.beat && host.onBeat) host.onBeat(plan.beat);
       if (plan && plan.show_marks && host.onShowMarks) {
         const page = Number(plan.show_marks.page) || 0;
         const y = Number(plan.show_marks.y) || 0;
@@ -945,6 +980,7 @@ export function createCompanionSession(host) {
       // 提前退出不再向服务端要道别句：tick('done') 会在 stopSpeak 之后才回来，
       // 用户就会听到一句莫名其妙的话。真正练完的道别走 wantsEnd / timeUp。
       stopped = true;
+      setMetronomeQuiet(false);
       if (timer) clearInterval(timer);
       timer = null;
       closeEar();
@@ -976,15 +1012,28 @@ export function createCompanionSession(host) {
       pitches = [];
       silentSec = 0;
       hadPlaying = false;
+      fine = [];
       try {
         if (Ear && Ear.readLevel) await Ear.readLevel();
       } catch (e) {}
+      taking = true;
+      setMetronomeQuiet(true);
       return tick('take_start');
     },
     async endTake() {
       if (stopped || ended) return;
       speakingUntil = 0;
-      return tick('take_end');
+      try {
+        return await tick('take_end');
+      } finally {
+        taking = false;
+        setMetronomeQuiet(beatFocus);
+      }
+    },
+    // 专注听拍子：节拍器放轻，别把琴声盖住。
+    setBeatFocus(on) {
+      beatFocus = !!on;
+      setMetronomeQuiet(beatFocus || taking);
     },
     numberedPoints,
     ended: () => ended,
@@ -993,6 +1042,7 @@ export function createCompanionSession(host) {
     awaiting: () => awaitingField,
     stop() {
       stopped = true;
+      setMetronomeQuiet(false);
       if (timer) clearInterval(timer);
       timer = null;
       try {

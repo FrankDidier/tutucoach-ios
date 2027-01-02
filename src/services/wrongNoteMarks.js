@@ -43,9 +43,39 @@ export function marksSettled() {
   return queue;
 }
 
+// 速度、节奏不对的地方：一行一块橙色框，和红色错音分开存。
+const TEMPO_KEY = (studentId, piece) => `tempo_spots:${studentId || ''}|${piece || ''}`;
+
+const validSpot = s =>
+  s &&
+  num(s.page) >= 0 &&
+  num(s.x) >= 0 &&
+  num(s.y) >= 0 &&
+  num(s.x1) > num(s.x) &&
+  num(s.y1) > num(s.y) &&
+  num(s.x1) <= 1 &&
+  num(s.y1) <= 1;
+
+export async function loadTempoSpots(studentId, piece) {
+  try {
+    const arr = JSON.parse((await AsyncStorage.getItem(TEMPO_KEY(studentId, piece))) || '[]');
+    return Array.isArray(arr) ? arr.filter(validSpot) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+export function saveTempoSpots(studentId, piece, spots) {
+  const list = (Array.isArray(spots) ? spots : []).filter(validSpot).slice(0, 24);
+  queue = queue
+    .then(() => AsyncStorage.setItem(TEMPO_KEY(studentId, piece), JSON.stringify(list)))
+    .catch(() => {});
+  return queue;
+}
+
 export function clearWrongMarks(studentId, piece) {
   queue = queue
-    .then(() => AsyncStorage.removeItem(KEY(studentId, piece)))
+    .then(() => AsyncStorage.multiRemove([KEY(studentId, piece), TEMPO_KEY(studentId, piece)]))
     .catch(() => {});
   return queue;
 }

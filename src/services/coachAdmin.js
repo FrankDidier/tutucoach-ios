@@ -9,6 +9,7 @@ import {getDeviceId} from './device';
 const K_TOKEN = 'admin_token';
 const K_ROLE = 'admin_role'; // 'admin' | 'teacher'
 const K_COACH = 'admin_coach_id'; // teacher 绑定的分身 id
+const K_VIA = 'admin_via'; // 'org' = 这个口令是单位发的，只能从「单位端」进
 let cachedToken = null;
 let cachedRole = null;
 let cachedCoachId = null;
@@ -31,6 +32,18 @@ export async function clearAdminToken() {
   await setItem(K_TOKEN, '');
   await setItem(K_ROLE, '');
   await setItem(K_COACH, '');
+  await setItem(K_VIA, '');
+}
+
+/** 单位批准后发下来的口令：存成教师口令，教师端各页面照常能用。 */
+export async function adoptOrgToken(token) {
+  await setAdminToken(token);
+  await applyAuth({role: 'teacher', coachId: ''});
+  await setItem(K_VIA, 'org');
+}
+
+export async function isOrgTeacher() {
+  return (await getItem(K_VIA)) === 'org' && !!(await getAdminToken());
 }
 
 // 记录 admin_check 返回的身份（方案A）：admin=全权；teacher=只能编辑 coachId。
@@ -53,18 +66,27 @@ async function authHeader() {
   return t ? {'X-Admin-Token': t} : {};
 }
 
-/** 用候选口令调用 admin_check；成功则记住口令。 */
+// 上一次口令没通过的原因，给弹窗用（「你已加入单位，请从单位端进入」之类）。
+let lastAuthMessage = '';
+export const authMessage = () => lastAuthMessage;
+
+/** 用候选口令调用 admin_check；成功则记住口令。带上自己的账号，服务器顺便查单位、停用。 */
 export async function verifyAndSaveToken(token) {
+  lastAuthMessage = '';
   try {
-    const r = await getJson('/api/coach/admin_check', null, {
+    const r = await getJson('/api/coach/admin_check', {teacher_id: getDeviceId()}, {
       'X-Admin-Token': token,
     });
     if (r && r.ok) {
       await setAdminToken(token);
       await applyAuth(r);
+      await setItem(K_VIA, '');
       return true;
     }
-  } catch (e) {}
+    lastAuthMessage = (r && r.message) || '';
+  } catch (e) {
+    lastAuthMessage = '网络不太好，口令还没验证成功，请再试一次。';
+  }
   return false;
 }
 
@@ -73,7 +95,11 @@ export async function hasValidToken() {
   const t = await getAdminToken();
   if (!t) return false;
   try {
-    const r = await getJson('/api/coach/admin_check', null, {'X-Admin-Token': t});
+    const r = await getJson(
+      '/api/coach/admin_check',
+      {teacher_id: getDeviceId()},
+      {'X-Admin-Token': t},
+    );
     if (r && r.ok) {
       await applyAuth(r);
       return true;

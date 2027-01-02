@@ -125,6 +125,7 @@ const AISelectScreen = ({navigation, route}) => {
     }
     const picked = (remoteCoaches || []).find(x => x.id === selected);
     const price = picked ? Number(picked.rentPrice) || 0 : 0;
+    const hourPrice = picked ? Number(picked.hourPrice) || 0 : 0;
     const already = stillUnlocked(selected, wallet, picked);
     if (picked && !already) {
       if (unlocking) return;
@@ -134,43 +135,55 @@ const AISelectScreen = ({navigation, route}) => {
           : 0;
       const bal = Number(wallet.balance) || 0;
       const gems = Number(wallet.diamonds) || 0;
-      const useGems = Math.min(gems, price);
-      const cost = [
-        useGems ? `${useGems} 光钻` : '',
-        price > useGems ? `${price - useGems} 光币` : '',
-      ]
-        .filter(Boolean)
-        .join(' + ');
+      const costOf = n => {
+        const useGems = Math.min(gems, n);
+        return [useGems ? `${useGems} 光钻` : '', n > useGems ? `${n - useGems} 光币` : '']
+          .filter(Boolean)
+          .join(' + ');
+      };
+      const cheapest = hourPrice > 0 ? Math.min(price, hourPrice) : price;
       // 有免费次数时不要求光币余额；否则余额不足才拦截。
-      if (freeLeft <= 0 && bal + gems < price) {
+      if (freeLeft <= 0 && bal + gems < cheapest) {
         Alert.alert(
           '光币不够',
-          `解锁「${picked.name}」需要 ${price} 光币，当前 ${gems ? `${gems} 光钻 + ` : ''}${bal} 光币。订阅可获得光币。`,
+          `解锁「${picked.name}」需要 ${cheapest} 光币，当前 ${gems ? `${gems} 光钻 + ` : ''}${bal} 光币。订阅可获得光币。`,
         );
         return;
       }
       const msg =
         freeLeft > 0
           ? `本月还有 ${freeLeft} 次免费解锁，确认免费使用「${picked.name}」一整天？\n（不扣光钻和光币；到期后需再解锁）`
-          : `用 ${cost}解锁「${picked.name}」一整天？到期后需再解锁。`;
+          : hourPrice > 0
+            ? `解锁「${picked.name}」，选一种时长。到期后需再解锁。`
+            : `用 ${costOf(price)}解锁「${picked.name}」一整天？到期后需再解锁。`;
       const go = await new Promise(resolve => {
         Alert.alert(
           freeLeft > 0 ? '免费解锁' : '解锁角色',
           msg,
           [
-            {text: '取消', style: 'cancel', onPress: () => resolve(false)},
-            {text: freeLeft > 0 ? '免费使用' : '解锁', onPress: () => resolve(true)},
+            ...(freeLeft <= 0 && hourPrice > 0
+              ? [
+                  {text: `一小时 · ${costOf(hourPrice)}`, onPress: () => resolve(1)},
+                  {text: `一整天 · ${costOf(price)}`, onPress: () => resolve(24)},
+                ]
+              : [{text: freeLeft > 0 ? '免费使用' : '解锁', onPress: () => resolve(24)}]),
+            {text: '取消', style: 'cancel', onPress: () => resolve(0)},
           ],
+          {cancelable: false},
         );
       });
       if (!go) return;
       setUnlocking(true);
       try {
-        const r = await unlockCoach(selected, getDeviceId());
+        const r = await unlockCoach(selected, getDeviceId(), go);
         if (!r || !r.ok) {
           Alert.alert(
             '解锁失败',
-            r && r.error === 'insufficient' ? '光币不够，请先订阅获取光币。' : '请稍后重试',
+            r && r.error === 'insufficient'
+              ? '光币不够，请先订阅获取光币。'
+              : r && r.error === 'no_hour_price'
+                ? '老师刚取消了按小时解锁，请选一整天。'
+                : '请稍后重试',
           );
           return;
         }
@@ -180,7 +193,7 @@ const AISelectScreen = ({navigation, route}) => {
           unlocked: Array.from(new Set([...(prev.unlocked || []), selected])),
           unlockExpires: {
             ...(prev.unlockExpires || {}),
-            [selected]: Number(r.expiresAt) || Math.floor(Date.now() / 1000) + 86400,
+            [selected]: Number(r.expiresAt) || Math.floor(Date.now() / 1000) + go * 3600,
           },
           freeUses: freeUsesFromWallet(r) || prev.freeUses,
           freeBeta: !!(r.free_beta || r.freeBeta) || !!prev.freeBeta,
@@ -234,6 +247,7 @@ const AISelectScreen = ({navigation, route}) => {
             style: c.style,
             avatarUrl: c.avatarUrl,
             rentPrice: Number(c.rentPrice) || 0,
+            hourPrice: Number(c.hourPrice) || 0,
             unlocked: !!c.unlocked,
           }));
     return source.map(c => ({
@@ -242,6 +256,7 @@ const AISelectScreen = ({navigation, route}) => {
       styleText: styleLabel(c.style),
       avatar: avatarSource(c),
       rentPrice: c.rentPrice || 0,
+      hourPrice: c.hourPrice || 0,
       unlocked: stillUnlocked(c.id, wallet, c),
     }));
   }, [remoteCoaches, wallet]);
@@ -287,7 +302,9 @@ const AISelectScreen = ({navigation, route}) => {
                       {item.unlocked
                         ? item.styleText
                         : item.rentPrice > 0
-                          ? `${item.rentPrice} 光币解锁一天`
+                          ? item.hourPrice > 0
+                            ? `${item.rentPrice}光币/天 · ${item.hourPrice}光币/小时`
+                            : `${item.rentPrice} 光币解锁一天`
                           : item.styleText}
                     </Text>
                   </View>

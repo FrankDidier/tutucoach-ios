@@ -391,9 +391,9 @@ export default function LessonCaptureScreen({navigation}) {
     }
     setStarting(true);
     const started = await startLesson(getDeviceId(), picks, picks[0].name || '');
-    if (!started) {
+    if (!started || started.ok === false) {
       setStarting(false);
-      Alert.alert('没能开始', '网络不好，过一会儿再试。');
+      Alert.alert('没能开始', (started && started.message) || '网络不好，过一会儿再试。');
       return;
     }
     const unionPieces = Array.from(

@@ -9,6 +9,8 @@
 - (void)feed:(AVAudioPCMBuffer *)buf rate:(double)rate;
 - (NSDictionary *)level;
 - (NSArray *)drainChroma;
+- (NSArray *)drainPitches;
+- (NSArray *)drainFine;
 - (void)setInstrument:(NSString *)instrumentId;
 - (NSString *)instrumentId;
 @end
@@ -97,6 +99,23 @@
     NSMutableArray *cell = [NSMutableArray arrayWithCapacity:12];
     for (int k = 0; k < 12; k++) [cell addObject:@(cells[i][k])];
     [out addObject:cell];
+  }
+  return out;
+}
+
+// 听音辨谱（细）：约八分之一秒一行，每个半音一格响度，写成一个字符一格的字符串。
+- (NSArray *)drainFine {
+  static const char kCode[] = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+  unsigned char rows[TUTU_FINE_KEEP][TUTU_FINE_BANDS];
+  os_unfair_lock_lock(&_lock);
+  int n = tutu_tone_drain_fine(_tone, rows, TUTU_FINE_KEEP);
+  os_unfair_lock_unlock(&_lock);
+  NSMutableArray *out = [NSMutableArray arrayWithCapacity:n];
+  char line[TUTU_FINE_BANDS + 1];
+  line[TUTU_FINE_BANDS] = 0;
+  for (int i = 0; i < n; i++) {
+    for (int k = 0; k < TUTU_FINE_BANDS; k++) line[k] = kCode[rows[i][k] > 61 ? 61 : rows[i][k]];
+    [out addObject:[NSString stringWithUTF8String:line]];
   }
   return out;
 }
@@ -408,6 +427,9 @@ RCT_EXPORT_METHOD(readLevel:(RCTPromiseResolveBlock)resolve
 
 - (NSDictionary *)withChroma:(NSDictionary *)level {
   NSMutableDictionary *out = [level mutableCopy];
+  NSArray *scriptedFine = [self consumeJsonRows:@"tutu_fine.txt"];
+  NSArray *fine = [[self toneFeed] drainFine];
+  out[@"fine"] = scriptedFine != nil ? scriptedFine : fine;
   NSArray *scriptedChroma = [self consumeJsonRows:@"tutu_chroma.txt"];
   NSArray *scriptedPitches = [self consumeJsonRows:@"tutu_pitches.txt"];
   if (scriptedChroma != nil || scriptedPitches != nil) {

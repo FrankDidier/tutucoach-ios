@@ -29,6 +29,7 @@ export default function MyGuangbiScreen({navigation}) {
   const [income, setIncome] = useState(0);
   const [cashout, setCashout] = useState(0);
   const [diamonds, setDiamonds] = useState(0);
+  const [orgRule, setOrgRule] = useState('');
 
   useFocusEffect(
     useCallback(() => {
@@ -36,6 +37,7 @@ export default function MyGuangbiScreen({navigation}) {
       fetchTeacherGuangbi(id)
         .then(r => {
           if (!r || !r.ok) return;
+          setOrgRule(r.org && r.org.text ? r.org.text : '');
           setBalance(Number(r.balance) || 0);
           setDiamonds(Number(r.diamonds) || 0);
           setYuan(
@@ -93,7 +95,7 @@ export default function MyGuangbiScreen({navigation}) {
             可提现金额以平台审核后的有效收入为准
           </Text>
           <Text style={styles.cardRate}>
-            100光币 = 7元人民币 · 当前约合 ¥{yuan.toFixed(2)}
+            {orgRule || `100光币 = 7元人民币 · 当前约合 ¥${yuan.toFixed(2)}`}
           </Text>
           <TouchableOpacity
             style={styles.cardBtn}

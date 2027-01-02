@@ -56,6 +56,9 @@ void tutu_tone_reset(TutuPianoTone *t) {
   for (int i = 0; i < TUTU_TONE_N; i++) {
     t->hann[i] = 0.5f - 0.5f * (float)cos(2.0 * M_PI * i / (TUTU_TONE_N - 1));
   }
+  for (int i = 0; i < TUTU_FINE_N; i++) {
+    t->longHann[i] = 0.5f - 0.5f * (float)cos(2.0 * M_PI * i / (TUTU_FINE_N - 1));
+  }
 }
 
 void tutu_tone_set_instrument(TutuPianoTone *t, int instrument) {
@@ -267,6 +270,60 @@ int tutu_tone_drain_chroma(TutuPianoTone *t, int out[][12], int max) {
   return n;
 }
 
+// 每个半音这一格里最响的那根谱线（功率，满幅正弦 = 1）。
+static void band_power(const float *re, const float *im, int n, int lo, int hi, float *acc) {
+  float scale = 4.f / n;
+  for (int m = lo; m < hi; m++) {
+    double f = 440.0 * pow(2.0, (m - 69) / 12.0);
+    double a = f * pow(2.0, -0.5 / 12.0) * n / TUTU_TONE_RATE;
+    double b = f * pow(2.0, 0.5 / 12.0) * n / TUTU_TONE_RATE;
+    int ka = (int)ceil(a), kb = (int)floor(b);
+    if (kb < ka) ka = kb = (int)lround(f * n / TUTU_TONE_RATE);
+    if (kb > n / 2) kb = n / 2;
+    float best = 0.f;
+    for (int k = ka; k <= kb; k++) {
+      float p = re[k] * re[k] + im[k] * im[k];
+      if (p > best) best = p;
+    }
+    acc[m - TUTU_FINE_LO] += best * scale * scale;
+  }
+}
+
+static void add_fine(TutuPianoTone *t) {
+  int top = TUTU_FINE_LO + TUTU_FINE_BANDS;
+  band_power(t->re, t->im, TUTU_TONE_N, TUTU_FINE_SPLIT, top, t->fineAcc);
+  if (++t->fineFrames < TUTU_FINE_BLOCK) return;
+  for (int i = 0; i < TUTU_FINE_N; i++) {
+    t->longRe[i] = t->longWin[(t->longAt + i) % TUTU_FINE_N] * t->longHann[i];
+    t->longIm[i] = 0.f;
+  }
+  fft(t->longRe, t->longIm, TUTU_FINE_N);
+  for (int m = TUTU_FINE_LO; m < TUTU_FINE_SPLIT; m++) t->fineAcc[m - TUTU_FINE_LO] = 0.f;
+  band_power(t->longRe, t->longIm, TUTU_FINE_N, TUTU_FINE_LO, TUTU_FINE_SPLIT, t->fineAcc);
+  int at = (t->fineHead + t->fineCount) % TUTU_FINE_KEEP;
+  if (t->fineCount == TUTU_FINE_KEEP) t->fineHead = (t->fineHead + 1) % TUTU_FINE_KEEP;
+  else t->fineCount++;
+  for (int k = 0; k < TUTU_FINE_BANDS; k++) {
+    float p = t->fineAcc[k] / (k + TUTU_FINE_LO < TUTU_FINE_SPLIT ? 1.f : (float)TUTU_FINE_BLOCK);
+    long q = lround((10.0 * log10(p + 1e-12) + 92.0) / 1.5);
+    t->fine[at][k] = (unsigned char)(q < 0 ? 0 : (q > 61 ? 61 : q));
+  }
+  memset(t->fineAcc, 0, sizeof(t->fineAcc));
+  t->fineFrames = 0;
+}
+
+int tutu_tone_drain_fine(TutuPianoTone *t, unsigned char out[][TUTU_FINE_BANDS], int max) {
+  if (!t) return 0;
+  int n = t->fineCount < max ? t->fineCount : max;
+  int skip = t->fineCount - n;
+  for (int i = 0; i < n; i++) {
+    memcpy(out[i], t->fine[(t->fineHead + skip + i) % TUTU_FINE_KEEP], TUTU_FINE_BANDS);
+  }
+  t->fineHead = 0;
+  t->fineCount = 0;
+  return n;
+}
+
 static void analyze(TutuPianoTone *t) {
   float *re = t->re, *im = t->im, *mag = t->mag;
   double acc = 0;
@@ -279,6 +336,7 @@ static void analyze(TutuPianoTone *t) {
   }
   fft(re, im, TUTU_TONE_N);
   for (int k = 0; k <= TUTU_TONE_N / 2; k++) mag[k] = sqrtf(re[k] * re[k] + im[k] * im[k]);
+  add_fine(t);
 
   int lo = (int)(FMIN * TUTU_TONE_N / TUTU_TONE_RATE);
   int hi = (int)(FMAX * TUTU_TONE_N / TUTU_TONE_RATE);
@@ -367,6 +425,8 @@ void tutu_tone_push(TutuPianoTone *t, const float *samples, int count) {
     float y = HP_R * (t->hpY + x - t->hpX);
     t->hpX = x;
     t->hpY = y;
+    t->longWin[t->longAt] = y;
+    t->longAt = (t->longAt + 1) % TUTU_FINE_N;
     if (t->filled < TUTU_TONE_N) {
       t->window[t->filled++] = y;
       if (t->filled == TUTU_TONE_N) analyze(t);
@@ -435,7 +495,7 @@ int tutu_tone_is_playing(TutuToneLevel lv, int instrument) {
     if (lv.loud < 0.12f) return 0;
     return (lv.tframes >= 0.18f && lv.piano >= 0.18f)
         || lv.p3 >= 0.22f
-        || (lv.tframes >= 0.26f && lv.loud >= 0.18f)
+        || (lv.tframes >= 0.15f && lv.loud >= 0.18f)
         || (lv.loud >= 0.28f && lv.piano >= 0.12f);
   }
   if (instrument == TUTU_INST_VIOLIN || instrument == TUTU_INST_ERHU) {

@@ -30,6 +30,7 @@ import {
   cloneVoice,
   absAvatarUrl,
   isAdminRole,
+  isOrgTeacher,
 } from '../services/coachAdmin';
 import {
   isRecorderAvailable,
@@ -42,6 +43,7 @@ import {currentInstrument, instrumentName} from '../services/instrument';
 import InstrumentPickerModal from '../components/InstrumentPickerModal';
 import LanguagePickerModal from '../components/LanguagePickerModal';
 import {personaLanguage, withLanguage} from '../services/languages';
+import {KnowledgeCard, ReactionsCard} from '../components/CoachWords';
 
 const {width: SCREEN_W} = Dimensions.get('window');
 const px = n => Math.round((n * SCREEN_W) / 375);
@@ -62,6 +64,9 @@ function emptyDraft() {
     systemPrompt: '',
     greeting: '',
     rentPrice: '80',
+    hourPrice: '',
+    knowledge: '',
+    reactions: {},
     voiceId: 0,
     mmVoice: '',
     avatarUrl: '',
@@ -73,6 +78,24 @@ function emptyDraft() {
     ownerId: '',
   };
 }
+
+// 待审核的改动里，这两项有时是 JSON 字符串。
+const parsed = (v, dft) => {
+  if (typeof v !== 'string') return v || dft;
+  try {
+    return JSON.parse(v) || dft;
+  } catch (e) {
+    return dft;
+  }
+};
+const asList = v => {
+  const a = parsed(v, []);
+  return Array.isArray(a) ? a : [];
+};
+const asDict = v => {
+  const d = parsed(v, {});
+  return d && typeof d === 'object' && !Array.isArray(d) ? d : {};
+};
 
 function coachToDraft(c) {
   const p = c.pending || null;
@@ -86,6 +109,9 @@ function coachToDraft(c) {
     rentPrice: String(
       pick('rent_price', 'rentPrice', 80) == null ? 80 : pick('rent_price', 'rentPrice', 80),
     ),
+    hourPrice: Number(pick('hour_price', 'hourPrice', 0)) > 0 ? String(pick('hour_price', 'hourPrice', 0)) : '',
+    knowledge: asList(pick('knowledge', 'knowledge', [])).join('\n'),
+    reactions: asDict(pick('reactions', 'reactions', {})),
     voiceId: pick('voice_id', 'voiceId', 0),
     mmVoice: pick('mm_voice', 'mmVoice', ''),
     avatarUrl: pick('avatar_url', 'avatarUrl', ''),
@@ -123,7 +149,12 @@ const AISettingsScreen = ({navigation, route}) => {
   const [langOpen, setLangOpen] = useState(false);
   // 管理员可改任意角色；老师仅能改自己名下（含微信合并前的旧设备号）。
   const [canEditRent, setCanEditRent] = useState(!coachId);
+  const [inOrg, setInOrg] = useState(false);
   const recStartRef = useRef(0);
+
+  useEffect(() => {
+    isOrgTeacher().then(setInOrg);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -192,6 +223,9 @@ const AISettingsScreen = ({navigation, route}) => {
         systemPrompt: draft.systemPrompt.trim(),
         greeting: draft.greeting.trim() || '你好，准备好练琴了吗？',
         rentPrice: parseInt(String(draft.rentPrice || '80').replace(/[^\d]/g, ''), 10) || 80,
+        hourPrice: parseInt(String(draft.hourPrice || '0').replace(/[^\d]/g, ''), 10) || 0,
+        knowledge: draft.knowledge.split('\n').map(s => s.trim()).filter(Boolean),
+        reactions: draft.reactions || {},
         visibility: draft.visibility || 'class',
         instrument: draft.instrument || '',
         voiceId: draft.voiceId || 0,
@@ -544,13 +578,25 @@ const AISettingsScreen = ({navigation, route}) => {
             <View style={[styles.card, styles.blockCard]}>
               <Text style={styles.fieldLabel}>光币租用价格</Text>
               <Text style={styles.hintMuted}>
-                学生用光币解锁后可用一整天；消费的光币进你的账户，100光币=7元。
+                {inOrg
+                  ? '学生用光币解锁后才能用；消费的光币按本单位的分法进你的账户。'
+                  : '学生用光币解锁后才能用；消费的光币进你的账户，100光币=7元。'}
               </Text>
+              <Text style={styles.priceLabel}>解锁一天</Text>
               <TextInput
                 style={styles.input}
                 value={String(draft.rentPrice ?? '')}
                 onChangeText={t => set('rentPrice', t.replace(/[^\d]/g, ''))}
                 placeholder="例如 80"
+                placeholderTextColor="#A6A6A6"
+                keyboardType="number-pad"
+              />
+              <Text style={styles.priceLabel}>解锁一小时</Text>
+              <TextInput
+                style={styles.input}
+                value={String(draft.hourPrice ?? '')}
+                onChangeText={t => set('hourPrice', t.replace(/[^\d]/g, ''))}
+                placeholder="例如 15，不填就只能按天解锁"
                 placeholderTextColor="#A6A6A6"
                 keyboardType="number-pad"
               />
@@ -605,6 +651,10 @@ const AISettingsScreen = ({navigation, route}) => {
                 multiline
               />
             </View>
+
+            {/* 8. 知识库、读谱反应 */}
+            <KnowledgeCard value={draft.knowledge} onChange={t => set('knowledge', t)} />
+            <ReactionsCard value={draft.reactions} onChange={v => set('reactions', v)} />
 
           </ScrollView>
         <View style={[styles.footerRow, {paddingBottom: Math.max(insets.bottom, px(8))}]}>
@@ -777,6 +827,7 @@ const makeStyles = (colors, dark) =>
       fontSize: px(14),
       color: colors.textPrimary,
     },
+    priceLabel: {marginTop: px(12), fontSize: px(12), lineHeight: px(17), color: colors.textPrimary},
     multiline: {
       marginTop: px(10),
       height: px(160),
